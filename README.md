@@ -51,14 +51,17 @@ pip install "riffdb-mlflow[gateway,genai,extras,aws]"
 
 ## Deploying the Application & Provisioning Credentials
 
-Deploy the compiled application lock to a RiffDB `0.2.5+` server and provision
-the `MLflowTrackingServer` role. When running from a read-only checkout or
-installed package environment, pass `--deployment-dir` and `--credential-output`
-so deployment state and mode-`0600` role credentials are written to an external
-path rather than `.riffdb/deployments/` inside the working directory:
+Built wheels and source distributions package the version-bound
+`riffdb.application.json`, `riffdb.application.lock.json`, `riffdb/` contract
+and query sources, and `generated/` artifacts. Resolve the installed deployment
+tree with `python -m riffdb_mlflow.deployment` (or `riffdb_mlflow.deployment_root()`
+in Python) rather than cloning the repository default branch:
 
 ```bash
+MLFLOW_APP_DIR="$(python -m riffdb_mlflow.deployment)"
+riffdb application check "$MLFLOW_APP_DIR/riffdb.application.json"
 riffdb application deploy \
+  "$MLFLOW_APP_DIR/riffdb.application.json" \
   --endpoint https://riffdb.internal:8443 \
   --database mlflow \
   --provision-role MLflowTrackingServer \
@@ -68,6 +71,10 @@ riffdb application deploy \
   --deployment-dir /var/lib/riffdb-mlflow/deployments \
   --credential-output /etc/riffdb-mlflow/tracking-server.credential
 ```
+
+If a writable copy of the deployment tree is needed, run
+`python -m riffdb_mlflow.deployment --copy-to <dir>` or call
+`riffdb_mlflow.copy_deployment_tree(<dir>)`.
 
 ## Connection Configuration (`RIFFDB_MLFLOW_*`)
 

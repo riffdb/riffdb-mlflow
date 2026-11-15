@@ -13,7 +13,18 @@ if "mlflow" not in sys.modules:
     import mlflow as _mlflow  # noqa: F401
 
 from riffdb_mlflow._mlflow_hooks import install_mlflow_hooks
+from riffdb_mlflow.deployment import (
+    copy_deployment_tree,
+    deployment_root,
+    temporary_deployment_tree,
+)
 
 install_mlflow_hooks()
 
 __version__ = "0.2.6"
+__all__ = [
+    "__version__",
+    "copy_deployment_tree",
+    "deployment_root",
+    "temporary_deployment_tree",
+]

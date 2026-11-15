@@ -21,6 +21,9 @@ genai = ["mlflow[genai]~=3.15.1"]
 extras = ["mlflow[extras]~=3.15.1"]
 aws = ["boto3>=1.28"]
 
+[project.scripts]
+riffdb-mlflow-deployment = "riffdb_mlflow.deployment:main"
+
 [project.entry-points."mlflow.tracking_store"]
 riffdb = "riffdb_mlflow.store:RiffDBTrackingStore"
 
@@ -34,11 +37,33 @@ dev = [
   "ruff>=0.12,<0.13",
 ]
 
+[tool.hatch.build.targets.sdist]
+include = [
+  "README.md",
+  "hatch_build.py",
+  "pyproject.toml",
+  "riffdb_mlflow_autoload.pth",
+  "riffdb.application.json",
+  "riffdb.application.lock.json",
+  "riffdb.toml",
+  "riffdb/**",
+  "generated/**",
+  "src/riffdb_mlflow/**",
+  "tests/**",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/riffdb_mlflow"]
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.hatch.build.targets.wheel.force-include]
 "riffdb_mlflow_autoload.pth" = "riffdb_mlflow_autoload.pth"
+"riffdb.application.json" = "riffdb_mlflow/_deployment/riffdb.application.json"
+"riffdb.application.lock.json" = "riffdb_mlflow/_deployment/riffdb.application.lock.json"
+"riffdb.toml" = "riffdb_mlflow/_deployment/riffdb.toml"
+"riffdb" = "riffdb_mlflow/_deployment/riffdb"
+"generated" = "riffdb_mlflow/_deployment/generated"
 
 [tool.pytest.ini_options]
 addopts = "-ra"
