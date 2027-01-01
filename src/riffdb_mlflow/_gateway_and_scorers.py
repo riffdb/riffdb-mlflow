@@ -7,7 +7,7 @@ import os
 import re
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from mlflow.genai.scorers.online.entities import (
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
         OnlineScorer,
         OnlineScoringConfig,
     )
+    from mlflow.store.tracking.scorer_list_scope import ScorerListScope
 
 from mlflow.entities import (
     DatasetRecord,
@@ -78,6 +79,17 @@ from mlflow.utils.crypto import (
     _encrypt_secret,
     _mask_secret_value,
 )
+from mlflow.utils.issue_utils import (
+    ISSUE_PULL_REQUEST_URL_KEY,
+    issue_category_hash,
+    issue_keyset_token,
+    issue_page_position,
+    issue_page_token,
+    issue_query_fingerprint,
+    read_issue_pull_request_link,
+    validate_issue_fields,
+    validate_issue_search,
+)
 from mlflow.utils.mlflow_tags import (
     MLFLOW_EXPERIMENT_IS_GATEWAY,
     MLFLOW_EXPERIMENT_SOURCE_ID,
@@ -93,6 +105,9 @@ from mlflow.utils.search_utils import (
 from mlflow.utils.workspace_context import get_request_workspace
 
 from riffdb_mlflow.generated.client import (
+    CreateIssueEntityInput,
+    CreateIssueEntityIssueCreated,
+    CreateIssueEntityIssueExists,
     DeleteEvaluationDatasetEntityEvaluationDatasetDeleted,
     DeleteEvaluationDatasetEntityEvaluationDatasetMissing,
     DeleteEvaluationDatasetEntityInput,
@@ -819,6 +834,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
             fallback_config_json=row.fallback_config_json,
             experiment_id=int(row.experiment_id) if row.experiment_id is not None else None,
             usage_tracking=bool(row.usage_tracking),
+            exclude_content=bool(row.exclude_content),
             packed_model_mappings=row.packed_model_mappings,
             packed_tags=row.packed_tags,
             packed_bindings=row.packed_bindings,
@@ -851,6 +867,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                         if row.experiment_id is not None
                         else None,
                         usage_tracking=bool(row.usage_tracking),
+                        exclude_content=bool(row.exclude_content),
                         packed_model_mappings=row.packed_model_mappings,
                         packed_tags=row.packed_tags,
                         packed_bindings=row.packed_bindings,
@@ -879,6 +896,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 if entity.experiment_id is not None
                 else None,
                 usage_tracking=bool(entity.usage_tracking),
+                exclude_content=bool(entity.exclude_content),
                 packed_model_mappings=entity.packed_model_mappings,
                 packed_tags=entity.packed_tags,
                 packed_bindings=entity.packed_bindings,
@@ -973,6 +991,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
             fallback_config=fallback_config,
             experiment_id=str(entity.experiment_id) if entity.experiment_id is not None else None,
             usage_tracking=bool(entity.usage_tracking),
+            exclude_content=bool(entity.exclude_content),
         )
 
     def create_gateway_endpoint(
@@ -984,7 +1003,13 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         fallback_config: FallbackConfig | None = None,
         experiment_id: str | None = None,
         usage_tracking: bool = True,
+        exclude_content: bool = False,
     ) -> GatewayEndpoint:
+        if exclude_content and not usage_tracking:
+            raise MlflowException(
+                "exclude_content can only be enabled when usage_tracking is enabled",
+                error_code=INVALID_PARAMETER_VALUE,
+            )
         if not model_configs:
             raise MlflowException(
                 "Endpoint must have at least one model configuration",
@@ -1015,9 +1040,9 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
             resolved_exp_id = self._get_or_create_gateway_experiment_id(
                 f"gateway/{name}",
                 tags=[
-                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_TYPE, "GATEWAY"),  # type: ignore[no-untyped-call]
-                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_ID, endpoint_id),  # type: ignore[no-untyped-call]
-                    ExperimentTag(MLFLOW_EXPERIMENT_IS_GATEWAY, "true"),  # type: ignore[no-untyped-call]
+                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_TYPE, "GATEWAY"),
+                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_ID, endpoint_id),
+                    ExperimentTag(MLFLOW_EXPERIMENT_IS_GATEWAY, "true"),
                 ],
             )
 
@@ -1063,6 +1088,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=fallback_config_json,
                 experiment_id=int(resolved_exp_id) if resolved_exp_id is not None else None,
                 usage_tracking=bool(usage_tracking),
+                exclude_content=bool(exclude_content),
                 packed_model_mappings=_pack_json(mappings_payload),
                 packed_tags=_pack_json({}),
                 packed_bindings=_pack_json([]),
@@ -1101,6 +1127,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         model_configs: list[GatewayEndpointModelConfig] | None = None,
         experiment_id: str | None = None,
         usage_tracking: bool | None = None,
+        exclude_content: bool | None = None,
     ) -> GatewayEndpoint:
         existing = self._fetch_gateway_endpoint_entity(endpoint_id)
         if name is not None and name != existing.name:
@@ -1115,14 +1142,25 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         resolved_usage_tracking = (
             usage_tracking if usage_tracking is not None else bool(existing.usage_tracking)
         )
+        if exclude_content and not resolved_usage_tracking:
+            raise MlflowException(
+                "exclude_content can only be enabled when usage_tracking is enabled",
+                error_code=INVALID_PARAMETER_VALUE,
+            )
+        if exclude_content is not None:
+            resolved_exclude_content = bool(exclude_content)
+        elif not resolved_usage_tracking:
+            resolved_exclude_content = False
+        else:
+            resolved_exclude_content = bool(existing.exclude_content)
         resolved_exp_id: int | None = existing.experiment_id
         if usage_tracking and experiment_id is None and existing.experiment_id is None:
             created_exp_id = self._get_or_create_gateway_experiment_id(
                 f"gateway/{resolved_name}",
                 tags=[
-                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_TYPE, "GATEWAY"),  # type: ignore[no-untyped-call]
-                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_ID, endpoint_id),  # type: ignore[no-untyped-call]
-                    ExperimentTag(MLFLOW_EXPERIMENT_IS_GATEWAY, "true"),  # type: ignore[no-untyped-call]
+                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_TYPE, "GATEWAY"),
+                    ExperimentTag(MLFLOW_EXPERIMENT_SOURCE_ID, endpoint_id),
+                    ExperimentTag(MLFLOW_EXPERIMENT_IS_GATEWAY, "true"),
                 ],
             )
             resolved_exp_id = int(created_exp_id)
@@ -1192,6 +1230,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=resolved_fallback_json,
                 experiment_id=resolved_exp_id,
                 usage_tracking=resolved_usage_tracking,
+                exclude_content=resolved_exclude_content,
                 packed_model_mappings=resolved_mappings_bytes,
                 packed_tags=existing.packed_tags,
                 packed_bindings=existing.packed_bindings,
@@ -1296,6 +1335,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=_pack_json(mappings),
                 packed_tags=ep.packed_tags,
                 packed_bindings=ep.packed_bindings,
@@ -1344,6 +1384,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=_pack_json(kept),
                 packed_tags=ep.packed_tags,
                 packed_bindings=ep.packed_bindings,
@@ -1392,6 +1433,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=ep.packed_tags,
                 packed_bindings=_pack_json(bindings),
@@ -1448,6 +1490,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=ep.packed_tags,
                 packed_bindings=_pack_json(kept),
@@ -1509,6 +1552,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=_pack_json(tags_map),
                 packed_bindings=ep.packed_bindings,
@@ -1537,6 +1581,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=_pack_json(tags_map),
                 packed_bindings=ep.packed_bindings,
@@ -1595,6 +1640,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
             fallback_config=ep_mlflow.fallback_config,
             experiment_id=ep_mlflow.experiment_id,
             usage_tracking=bool(ep_mlflow.usage_tracking and ep_mlflow.experiment_id is not None),
+            exclude_content=bool(ep_mlflow.exclude_content),
         )
 
     def get_endpoint_config(self, endpoint_name: str) -> GatewayEndpointConfig:
@@ -1904,7 +1950,9 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         end_time_ms: int,
         workspace: str | None = None,
         endpoint_id: str | None = None,
+        username: str | None = None,
     ) -> float:
+        _ = workspace
         client = self._gw_client()
         total_micros = 0
         for exp in self.search_experiments(ViewType.ALL):  # type: ignore[no-untyped-call]
@@ -1927,6 +1975,11 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                     if ep_val is None:
                         continue
                     if endpoint_id is not None and ep_val != endpoint_id:
+                        continue
+                    if (
+                        username is not None
+                        and meta.get(TraceMetadataKey.AUTH_USERNAME) != username
+                    ):
                         continue
                     total_micros += int(row.total_cost_micros)
                 cursor = res.next_cursor
@@ -2096,6 +2149,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                         fallback_config_json=ep.fallback_config_json,
                         experiment_id=ep.experiment_id,
                         usage_tracking=ep.usage_tracking,
+                        exclude_content=ep.exclude_content,
                         packed_model_mappings=ep.packed_model_mappings,
                         packed_tags=ep.packed_tags,
                         packed_bindings=ep.packed_bindings,
@@ -2189,6 +2243,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=ep.packed_tags,
                 packed_bindings=ep.packed_bindings,
@@ -2237,6 +2292,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=ep.packed_tags,
                 packed_bindings=ep.packed_bindings,
@@ -2279,6 +2335,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 fallback_config_json=ep.fallback_config_json,
                 experiment_id=ep.experiment_id,
                 usage_tracking=ep.usage_tracking,
+                exclude_content=ep.exclude_content,
                 packed_model_mappings=ep.packed_model_mappings,
                 packed_tags=ep.packed_tags,
                 packed_bindings=ep.packed_bindings,
@@ -2512,6 +2569,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                         fallback_config_json=ep.fallback_config_json,
                         experiment_id=ep.experiment_id,
                         usage_tracking=ep.usage_tracking,
+                        exclude_content=ep.exclude_content,
                         packed_model_mappings=ep.packed_model_mappings,
                         packed_tags=ep.packed_tags,
                         packed_bindings=_pack_json(kept),
@@ -2605,18 +2663,27 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         )
         return self.resolve_endpoint_in_scorer(sv)
 
-    def list_scorers(self, experiment_id: str) -> list[ScorerVersion]:
-        exp_id = int(self._numeric_experiment_id(experiment_id))  # type: ignore[attr-defined]
+    def list_scorers(
+        self, experiment_id: Any, *, scorer_scope: ScorerListScope | None = None
+    ) -> list[ScorerVersion]:
+        exp_id = int(self._numeric_experiment_id(str(experiment_id)))  # type: ignore[attr-defined]
         self._require_active_experiment(exp_id)  # type: ignore[attr-defined]
-        return self.list_scorers_across_experiments([str(exp_id)])
+        return self.list_scorers_across_experiments([str(exp_id)], scorer_scope=scorer_scope)
 
-    def list_scorers_across_experiments(self, experiment_ids: list[str]) -> list[ScorerVersion]:
+    def list_scorers_across_experiments(
+        self, experiment_ids: list[str], *, scorer_scope: ScorerListScope | None = None
+    ) -> list[ScorerVersion]:
         if not experiment_ids:
             return []
         target_exp_ids = {int(e) for e in experiment_ids}
         candidates: list[tuple[ScorerEntity, dict[str, Any]]] = []
         for scorer in self._list_scorer_entities():
-            if int(scorer.experiment_id) not in target_exp_ids:
+            exp_id = int(scorer.experiment_id)
+            if exp_id not in target_exp_ids:
+                continue
+            if scorer_scope is not None and not scorer_scope.permits(
+                str(exp_id), scorer.scorer_name
+            ):
                 continue
             versions = _unpack_list(scorer.packed_versions)
             if not versions:
@@ -4523,6 +4590,9 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
             created_timestamp_ms=int(row.created_timestamp_ms),
             last_updated_timestamp_ms=int(row.last_updated_timestamp_ms),
             created_by=row.created_by,
+            last_seen_timestamp_ms=row.last_seen_timestamp_ms,
+            last_updated_by=row.last_updated_by,
+            metadata_json=row.metadata_json,
         )
 
     def _list_issue_entities(self) -> list[IssueEntity]:
@@ -4530,7 +4600,7 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         entities: list[IssueEntity] = []
         cursor: str | None = None
         while True:
-            res = client.list_issues(ListIssuesParams(scope=_SCOPE, limit=25, after=cursor))
+            res = client.list_issues(ListIssuesParams(scope=_SCOPE, limit=10, after=cursor))
             if not isinstance(res.value, ListIssuesFound):
                 break
             for row in res.value.issues:
@@ -4549,12 +4619,43 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                         created_timestamp_ms=int(row.created_timestamp_ms),
                         last_updated_timestamp_ms=int(row.last_updated_timestamp_ms),
                         created_by=row.created_by,
+                        last_seen_timestamp_ms=row.last_seen_timestamp_ms,
+                        last_updated_by=row.last_updated_by,
+                        metadata_json=row.metadata_json,
                     )
                 )
             cursor = res.next_cursor
             if not cursor or not res.value.issues:
                 break
         return entities
+
+    def _create_issue_entity(self, entity: IssueEntity) -> IssueEntity:
+        client = self._gw_client()
+        res = client.create_issue_entity(
+            CreateIssueEntityInput(
+                request_id=str(uuid.uuid4()),
+                issue_id=entity.issue_id,
+                experiment_id=int(entity.experiment_id),
+                name=entity.name,
+                description=entity.description,
+                status=entity.status,
+                severity=entity.severity,
+                root_causes_json=entity.root_causes_json,
+                source_run_id=entity.source_run_id,
+                categories_json=entity.categories_json,
+                created_timestamp_ms=int(entity.created_timestamp_ms),
+                last_updated_timestamp_ms=int(entity.last_updated_timestamp_ms),
+                created_by=entity.created_by,
+                last_seen_timestamp_ms=entity.last_seen_timestamp_ms,
+                last_updated_by=entity.last_updated_by,
+                metadata_json=entity.metadata_json,
+            )
+        )
+        if isinstance(res.outcome, CreateIssueEntityIssueExists):
+            raise MlflowException("Issue ID already exists", error_code=RESOURCE_ALREADY_EXISTS)
+        if not isinstance(res.outcome, CreateIssueEntityIssueCreated):
+            raise MlflowException("Invalid CreateIssueEntity response from RiffDB")
+        return res.outcome.issue
 
     def _save_issue_entity(self, entity: IssueEntity) -> IssueEntity:
         client = self._gw_client()
@@ -4573,6 +4674,9 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 created_timestamp_ms=int(entity.created_timestamp_ms),
                 last_updated_timestamp_ms=int(entity.last_updated_timestamp_ms),
                 created_by=entity.created_by,
+                last_seen_timestamp_ms=entity.last_seen_timestamp_ms,
+                last_updated_by=entity.last_updated_by,
+                metadata_json=entity.metadata_json,
             )
         )
         if not isinstance(res.outcome, UpsertIssueEntityIssueUpserted):
@@ -4580,21 +4684,42 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         return res.outcome.issue
 
     @staticmethod
-    def _issue_to_mlflow(entity: IssueEntity, trace_count: int | None = None) -> Issue:
+    def _issue_to_mlflow(
+        entity: IssueEntity,
+        trace_count: int | None = None,
+        *,
+        basic: bool = False,
+    ) -> Issue:
+        metadata: dict[str, str] | None = None
+        if not basic and entity.metadata_json:
+            loaded = json.loads(entity.metadata_json)
+            if isinstance(loaded, dict) and loaded:
+                metadata = {str(k): str(v) for k, v in loaded.items()}
         return Issue(
             issue_id=entity.issue_id,
             experiment_id=str(entity.experiment_id),
             name=entity.name,
-            description=entity.description,
+            description="" if basic else entity.description,
             status=IssueStatus(entity.status),
             severity=IssueSeverity(entity.severity) if entity.severity else None,
-            root_causes=(json.loads(entity.root_causes_json) if entity.root_causes_json else None),
+            root_causes=(
+                None
+                if basic
+                else (json.loads(entity.root_causes_json) if entity.root_causes_json else None)
+            ),
             source_run_id=entity.source_run_id,
             categories=(json.loads(entity.categories_json) if entity.categories_json else None),
             created_timestamp=int(entity.created_timestamp_ms),
             last_updated_timestamp=int(entity.last_updated_timestamp_ms),
             created_by=entity.created_by,
             trace_count=trace_count,
+            last_seen_timestamp=(
+                int(entity.last_seen_timestamp_ms)
+                if entity.last_seen_timestamp_ms is not None
+                else int(entity.created_timestamp_ms)
+            ),
+            last_updated_by=entity.last_updated_by,
+            metadata=metadata,
         )
 
     def create_issue(
@@ -4608,31 +4733,52 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         source_run_id: str | None = None,
         categories: list[str] | None = None,
         created_by: str | None = None,
+        *,
+        issue_id: str | None = None,
+        last_seen_timestamp: int | None = None,
+        metadata: dict[str, str] | None = None,
     ) -> Issue:
+        validate_issue_fields(  # type: ignore[no-untyped-call]
+            name=name,
+            status=status,
+            severity=severity,
+            categories=categories,
+            metadata=metadata,
+            last_seen_timestamp=last_seen_timestamp,
+            issue_id=issue_id,
+            created_by=created_by,
+        )
         exp_id = int(self._numeric_experiment_id(str(experiment_id)))  # type: ignore[attr-defined]
         self._require_active_experiment(exp_id)  # type: ignore[attr-defined]
+        if source_run_id is not None:
+            source_run = self.get_run(source_run_id)  # type: ignore[no-untyped-call]
+            if str(source_run.info.experiment_id) != str(exp_id):
+                raise MlflowException.invalid_parameter_value(
+                    "Source run must belong to the Issue experiment"
+                )
         now = _now_ms()
-        status_val = status.value if isinstance(status, IssueStatus) else str(status)
-        sev_val = (
-            (severity.value if isinstance(severity, IssueSeverity) else str(severity))
-            if severity is not None
-            else None
-        )
-        saved = self._save_issue_entity(
+        resolved_status = IssueStatus(status)
+        resolved_severity = IssueSeverity(severity) if severity is not None else None
+        saved = self._create_issue_entity(
             IssueEntity(
                 scope=_SCOPE,
-                issue_id=f"iss-{uuid.uuid4().hex}",
+                issue_id=issue_id or f"iss-{uuid.uuid4().hex}",
                 experiment_id=exp_id,
                 name=name,
                 description=description,
-                status=status_val,
-                severity=sev_val,
-                root_causes_json=(json.dumps(root_causes) if root_causes is not None else None),
+                status=resolved_status.value,
+                severity=resolved_severity.value if resolved_severity is not None else None,
+                root_causes_json=(json.dumps(root_causes) if root_causes else None),
                 source_run_id=source_run_id,
-                categories_json=(json.dumps(categories) if categories is not None else None),
+                categories_json=(json.dumps(categories) if categories else None),
                 created_timestamp_ms=now,
                 last_updated_timestamp_ms=now,
                 created_by=created_by,
+                last_seen_timestamp_ms=(
+                    last_seen_timestamp if last_seen_timestamp is not None else now
+                ),
+                last_updated_by=created_by,
+                metadata_json=(json.dumps(metadata) if metadata else None),
             )
         )
         return self._issue_to_mlflow(saved)
@@ -4647,19 +4793,63 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         max_results: int | None = None,
         page_token: str | None = None,
         include_trace_count: bool = False,
+        *,
+        name: str | None = None,
+        statuses: list[str] | None = None,
+        severities: list[str] | None = None,
+        categories: list[str] | None = None,
+        order_by: list[str] | None = None,
+        include_total_count: bool = False,
+        view: Literal["basic", "full"] | None = None,
     ) -> PagedList[Issue]:
         if max_results is not None:
             self._validate_gateway_max_results(max_results)
             resolved_max = int(max_results)
         else:
             resolved_max = 100
-        offset = SearchTraceUtils.parse_start_offset_from_page_token(page_token)  # type: ignore[no-untyped-call]
+        validate_issue_search(name, statuses, severities, order_by)  # type: ignore[no-untyped-call]
+        validate_issue_fields(categories=categories)  # type: ignore[no-untyped-call]
+        for value in statuses or []:
+            validate_issue_fields(status=value)  # type: ignore[no-untyped-call]
+        for value in severities or []:
+            validate_issue_fields(severity=value)  # type: ignore[no-untyped-call]
+        if view not in (None, "basic", "full"):
+            raise MlflowException.invalid_parameter_value("view must be basic or full")
+
+        enhanced = (
+            any(
+                value is not None
+                for value in (name, statuses, severities, categories, order_by, view)
+            )
+            or include_total_count
+        )
+        fingerprint = issue_query_fingerprint(
+            workspace=get_request_workspace(),
+            experiment_id=experiment_id,
+            filter_string=filter_string,
+            name=name,
+            statuses=sorted(set(statuses or [])),
+            severities=sorted(set(severities or [])),
+            categories=sorted({issue_category_hash(category) for category in categories or []}),
+            order_by=order_by or [],
+            include_trace_count=include_trace_count,
+            include_total_count=include_total_count,
+            view=view,
+        )
+        position = issue_page_position(page_token, fingerprint, allow_legacy=not enhanced)
         parsed_filters = (
             SearchIssuesUtils.parse_search_filter(filter_string)  # type: ignore[no-untyped-call]
             if filter_string
             else []
         )
         target_exp = int(experiment_id) if experiment_id is not None else None
+        name_needle = name.lower() if name is not None else None
+        status_set = set(statuses) if statuses else None
+        severity_set = set(severities) if severities else None
+        category_hashes = (
+            {issue_category_hash(category) for category in categories} if categories else None
+        )
+
         matched: list[IssueEntity] = []
         for entity in self._list_issue_entities():
             if target_exp is not None and int(entity.experiment_id) != target_exp:
@@ -4676,25 +4866,136 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 if comp == "!=" and actual == val:
                     ok = False
                     break
-            if ok:
-                matched.append(entity)
+            if not ok:
+                continue
+            if name_needle is not None and name_needle not in entity.name.lower():
+                continue
+            if status_set is not None and entity.status not in status_set:
+                continue
+            if severity_set is not None and entity.severity not in severity_set:
+                continue
+            if category_hashes is not None:
+                ent_cats: list[str] = (
+                    json.loads(entity.categories_json) if entity.categories_json else []
+                )
+                if not any(issue_category_hash(cat) in category_hashes for cat in ent_cats):
+                    continue
+            matched.append(entity)
 
+        total_count = len(matched) if include_total_count else None
         severity_ranks = {s.value: s._rank for s in IssueSeverity}
-        matched.sort(
-            key=lambda e: (
-                -severity_ranks.get(e.severity or "", -1),
-                -int(e.created_timestamp_ms),
-                e.issue_id,
+        status_ranks = {"pending": 0, "rejected": 1, "resolved": 2}
+
+        def _sort_val(entity: IssueEntity, field: str) -> str | int:
+            if field == "name":
+                return entity.name.lower()
+            if field == "status":
+                return status_ranks.get(entity.status, 3)
+            if field == "severity":
+                return severity_ranks.get(entity.severity or "", -1)
+            if field == "created_timestamp":
+                return int(entity.created_timestamp_ms)
+            if field == "last_updated_timestamp":
+                return int(entity.last_updated_timestamp_ms)
+            if field == "last_seen_timestamp":
+                return (
+                    int(entity.last_seen_timestamp_ms)
+                    if entity.last_seen_timestamp_ms is not None
+                    else int(entity.created_timestamp_ms)
+                )
+            return entity.issue_id
+
+        sort_specs: list[tuple[str, bool]] = []
+        if order_by:
+            valid_fields = {
+                "name",
+                "status",
+                "severity",
+                "created_timestamp",
+                "last_updated_timestamp",
+                "last_seen_timestamp",
+            }
+            for order in order_by:
+                parts = order.split()
+                if (
+                    not 1 <= len(parts) <= 2
+                    or parts[0] not in valid_fields
+                    or (len(parts) == 2 and parts[1].upper() not in ("ASC", "DESC"))
+                ):
+                    raise MlflowException.invalid_parameter_value(
+                        f"Invalid issue order_by: {order!r}"
+                    )
+                sort_specs.append((parts[0], len(parts) == 2 and parts[1].upper() == "DESC"))
+            sort_specs.append(("issue_id", True))
+
+        if position.values is not None:
+            value_types = [
+                str if order.split()[0] == "name" else int for order in order_by or []
+            ] + [str]
+            if (
+                not sort_specs
+                or len(position.values) != len(value_types)
+                or any(
+                    type(value) is not expected
+                    for value, expected in zip(position.values, value_types, strict=True)
+                )
+            ):
+                raise MlflowException.invalid_parameter_value("Invalid issue page token")
+
+            def _after_cursor(entity: IssueEntity) -> bool:
+                assert position.values is not None
+                for (field, desc), cursor_val in zip(sort_specs, position.values, strict=True):
+                    val = _sort_val(entity, field)
+                    if val == cursor_val:
+                        continue
+                    if desc:
+                        return bool(val < cursor_val)  # type: ignore[operator]
+                    return bool(val > cursor_val)  # type: ignore[operator]
+                return False
+
+            matched = [e for e in matched if _after_cursor(e)]
+
+        if sort_specs:
+            # Stable multi-pass sort from least-significant key to most-significant key.
+            for field, desc in reversed(sort_specs):
+
+                def _issue_sort_key(e: IssueEntity, f: str = field) -> str | int:
+                    return _sort_val(e, f)
+
+                matched.sort(key=_issue_sort_key, reverse=desc)
+        else:
+            matched.sort(
+                key=lambda e: (
+                    severity_ranks.get(e.severity or "", -1),
+                    int(e.created_timestamp_ms),
+                    e.issue_id,
+                ),
+                reverse=True,
             )
-        )
+
+        offset = position.offset
         sliced = matched[offset : offset + resolved_max + 1]
+        has_next = len(sliced) > resolved_max
         next_token = None
-        if len(sliced) > resolved_max:
-            next_token = SearchTraceUtils.create_page_token(offset + resolved_max)  # type: ignore[no-untyped-call]
+        if has_next:
+            if sort_specs:
+                anchor = sliced[resolved_max - 1]
+                next_token = issue_keyset_token(
+                    [_sort_val(anchor, field) for field, _ in sort_specs], fingerprint
+                )
+            elif enhanced:
+                next_token = issue_page_token(offset + resolved_max, fingerprint)
+            else:
+                next_token = SearchTraceUtils.create_page_token(offset + resolved_max)  # type: ignore[no-untyped-call]
         t_cnt = 0 if include_trace_count else None
+        is_basic = view == "basic"
         return PagedList(
-            [self._issue_to_mlflow(e, trace_count=t_cnt) for e in sliced[:resolved_max]],
-            next_token,
+            [
+                self._issue_to_mlflow(e, trace_count=t_cnt, basic=is_basic)
+                for e in sliced[:resolved_max]
+            ],
+            token=next_token,
+            total_count=total_count,
         )
 
     def update_issue(
@@ -4704,20 +5005,57 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
         name: str | None = None,
         description: str | None = None,
         severity: IssueSeverity | None = None,
+        *,
+        categories: list[str] | None = None,
+        last_seen_timestamp: int | None = None,
+        last_updated_by: str | None = None,
+        metadata: dict[str, str] | None = None,
+        delete_metadata_keys: list[str] | None = None,
     ) -> Issue:
-        existing = self._fetch_issue_entity(issue_id)
-        resolved_status = (
-            (status.value if isinstance(status, IssueStatus) else str(status))
-            if status is not None
-            else existing.status
+        validate_issue_fields(  # type: ignore[no-untyped-call]
+            name=name,
+            status=status,
+            severity=severity,
+            categories=categories,
+            metadata=metadata,
+            last_seen_timestamp=last_seen_timestamp,
+            delete_metadata_keys=delete_metadata_keys,
+            last_updated_by=last_updated_by,
         )
+        existing = self._fetch_issue_entity(issue_id)
+        resolved_status = IssueStatus(status).value if status is not None else existing.status
         resolved_name = name if name is not None else existing.name
         resolved_desc = description if description is not None else existing.description
-        resolved_sev = (
-            (severity.value if isinstance(severity, IssueSeverity) else str(severity))
-            if severity is not None
-            else existing.severity
+        resolved_sev = IssueSeverity(severity).value if severity is not None else existing.severity
+        if categories is not None:
+            resolved_categories_json = (
+                json.dumps(list(dict.fromkeys(categories))) if categories else None
+            )
+        else:
+            resolved_categories_json = existing.categories_json
+        if last_seen_timestamp is not None:
+            base_seen = (
+                int(existing.last_seen_timestamp_ms)
+                if existing.last_seen_timestamp_ms is not None
+                else int(existing.created_timestamp_ms)
+            )
+            resolved_last_seen: int | None = max(base_seen, last_seen_timestamp)
+        else:
+            resolved_last_seen = existing.last_seen_timestamp_ms
+        resolved_updated_by = (
+            last_updated_by if last_updated_by is not None else existing.last_updated_by
         )
+        resolved_metadata_json = existing.metadata_json
+        if metadata is not None or delete_metadata_keys:
+            merged: dict[str, str] = (
+                json.loads(existing.metadata_json) if existing.metadata_json else {}
+            )
+            merged.update(metadata or {})
+            for key in delete_metadata_keys or []:
+                merged.pop(key, None)
+            validate_issue_fields(metadata=merged)  # type: ignore[no-untyped-call]
+            resolved_metadata_json = json.dumps(merged)
+
         saved = self._save_issue_entity(
             IssueEntity(
                 scope=_SCOPE,
@@ -4729,10 +5067,65 @@ class RiffDBGatewayAndScorerMixin(AbstractStore):
                 severity=resolved_sev,
                 root_causes_json=existing.root_causes_json,
                 source_run_id=existing.source_run_id,
-                categories_json=existing.categories_json,
+                categories_json=resolved_categories_json,
                 created_timestamp_ms=int(existing.created_timestamp_ms),
                 last_updated_timestamp_ms=_now_ms(),
                 created_by=existing.created_by,
+                last_seen_timestamp_ms=resolved_last_seen,
+                last_updated_by=resolved_updated_by,
+                metadata_json=resolved_metadata_json,
             )
         )
         return self._issue_to_mlflow(saved)
+
+    def resolve_issues_for_merged_pull_request(self, experiment_id: int | str, url: str) -> int:
+        normalized_url, _ = read_issue_pull_request_link(url)
+        fold_case = normalized_url.startswith("https://github.com/")
+        search_url = normalized_url.lower() if fold_case else normalized_url
+        target_exp = int(experiment_id)
+        resolved = 0
+        for entity in sorted(self._list_issue_entities(), key=lambda e: e.issue_id):
+            if int(entity.experiment_id) != target_exp:
+                continue
+            if entity.status != IssueStatus.PENDING.value or not entity.metadata_json:
+                continue
+            metadata_text = entity.metadata_json.lower() if fold_case else entity.metadata_json
+            if search_url not in metadata_text:
+                continue
+            metadata_map = json.loads(entity.metadata_json)
+            if not isinstance(metadata_map, dict):
+                continue
+            link = metadata_map.get(ISSUE_PULL_REQUEST_URL_KEY)
+            if not isinstance(link, str) or not link:
+                continue
+            try:
+                linked_url, already_merged = read_issue_pull_request_link(link)
+            except MlflowException:
+                continue
+            if already_merged or (linked_url.lower() if fold_case else linked_url) != search_url:
+                continue
+            metadata_map[ISSUE_PULL_REQUEST_URL_KEY] = json.dumps(
+                {"url": linked_url, "merged": True}
+            )
+            self._save_issue_entity(
+                IssueEntity(
+                    scope=_SCOPE,
+                    issue_id=entity.issue_id,
+                    experiment_id=int(entity.experiment_id),
+                    name=entity.name,
+                    description=entity.description,
+                    status=IssueStatus.RESOLVED.value,
+                    severity=entity.severity,
+                    root_causes_json=entity.root_causes_json,
+                    source_run_id=entity.source_run_id,
+                    categories_json=entity.categories_json,
+                    created_timestamp_ms=int(entity.created_timestamp_ms),
+                    last_updated_timestamp_ms=_now_ms(),
+                    created_by=entity.created_by,
+                    last_seen_timestamp_ms=entity.last_seen_timestamp_ms,
+                    last_updated_by="pull request webhook",
+                    metadata_json=json.dumps(metadata_map),
+                )
+            )
+            resolved += 1
+        return resolved

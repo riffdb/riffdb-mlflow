@@ -56,8 +56,6 @@ from mlflow.utils.search_utils import SearchModelUtils, SearchModelVersionUtils,
 from mlflow.utils.time import get_current_time_millis
 from mlflow.utils.validation import (
     _REGISTERED_MODEL_ALIAS_LATEST,
-    _validate_model_alias_name,
-    _validate_model_alias_name_reserved,
     _validate_model_name,
     _validate_model_renaming,
     _validate_model_version,
@@ -67,6 +65,12 @@ from mlflow.utils.validation import (
     _validate_webhook_events,
     _validate_webhook_name,
     _validate_webhook_url,
+)
+from mlflow.utils.validation import (
+    _validate_alias_name as _validate_model_alias_name,
+)
+from mlflow.utils.validation import (
+    _validate_alias_name_reserved as _validate_model_alias_name_reserved,
 )
 from mlflow.utils.workspace_utils import DEFAULT_WORKSPACE_NAME
 from riffdb_application import (

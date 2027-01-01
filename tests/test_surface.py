@@ -9,6 +9,7 @@ from mlflow.store.model_registry.abstract_store import AbstractStore as ModelReg
 from mlflow.store.tracking.abstract_store import AbstractStore
 from mlflow.store.tracking.gateway.abstract_mixin import GatewayStoreMixin
 from mlflow.store.tracking.mcp_server_registry.abstract_mixin import MCPServerRegistryMixin
+from mlflow.store.tracking.skill_registry.abstract_mixin import SkillRegistryMixin
 
 from riffdb_mlflow.job_store import RiffDBJobStore
 from riffdb_mlflow.registry_store import RiffDBModelRegistryStore
@@ -184,6 +185,7 @@ def test_extended_mlflow_3_15_tracking_surface_is_implemented() -> None:
         "get_issue",
         "search_issues",
         "update_issue",
+        "resolve_issues_for_merged_pull_request",
         "create_mcp_server",
         "get_mcp_server",
         "search_mcp_servers",
@@ -217,6 +219,14 @@ def test_extended_mlflow_3_15_tracking_surface_is_implemented() -> None:
         mcp_base = getattr(MCPServerRegistryMixin, method_name, None)
         if mcp_base is not None:
             assert method is not mcp_base, f"{method_name} must override MCPServerRegistryMixin"
+
+    for name, _member in inspect.getmembers(SkillRegistryMixin, predicate=inspect.isfunction):
+        if name.startswith("_"):
+            continue
+        method = getattr(RiffDBTrackingStore, name, None)
+        assert callable(method), f"Missing {name} on RiffDBTrackingStore"
+        base_method = getattr(SkillRegistryMixin, name, None)
+        assert method is not base_method, f"{name} must override SkillRegistryMixin"
 
 
 def test_gateway_and_scorer_methods_are_implemented() -> None:
@@ -258,7 +268,7 @@ def test_job_store_and_mlflow_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
         for name, member in inspect.getmembers(AbstractJobStore, predicate=inspect.isfunction)
         if getattr(member, "__isabstractmethod__", False)
     }
-    assert len(declared_job_methods) == 12
+    assert len(declared_job_methods) == 19
     job_store = RiffDBJobStore("riffdb://mlflow-development")
     assert job_store.database == "mlflow-development"
     for method_name in declared_job_methods:
@@ -268,6 +278,7 @@ def test_job_store_and_mlflow_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
 
     import mlflow.server.gateway_api as gateway_api
     import mlflow.server.handlers as handlers
+    import mlflow.server.issue_merge_api as issue_merge_api
     import mlflow.server.jobs.utils as jobs_utils
 
     tracking_store = RiffDBTrackingStore("riffdb://mlflow-development", "s3://artifacts")
@@ -278,6 +289,22 @@ def test_job_store_and_mlflow_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved_job_store = handlers._get_job_store("riffdb://mlflow-development")
     assert isinstance(resolved_job_store, RiffDBJobStore)
     assert resolved_job_store.database == "mlflow-development"
+
+    monkeypatch.setattr(handlers, "_get_tracking_store", lambda: tracking_store)
+    server_info = handlers.build_server_info_payload()
+    assert server_info["store_type"] == "SqlStore"
+
+    resolved_calls: list[tuple[int, str]] = []
+
+    def _fake_resolve(experiment_id: int, url: str) -> int:
+        resolved_calls.append((experiment_id, url))
+        return 1
+
+    monkeypatch.setattr(tracking_store, "resolve_issues_for_merged_pull_request", _fake_resolve)
+    monkeypatch.setattr(issue_merge_api, "_get_tracking_store", lambda: tracking_store)
+    target = issue_merge_api._MergeTarget("https://github.com/org/repo", 42, True)
+    issue_merge_api._resolve_target_issues(target, 7)
+    assert resolved_calls == [(42, "https://github.com/org/repo/pull/7")]
 
 
 def _resolve_required_riffdb_cli(repo_root: object) -> str:
@@ -403,11 +430,7 @@ def test_built_wheel_and_sdist_package_deployable_application_artifacts_without_
         # Make site-packages completely read-only BEFORE first import/invocation.
         chmod_tree_readonly(clean_site)
         try:
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if not k.startswith("RIFFDB_")
-            }
+            env = {k: v for k, v in os.environ.items() if not k.startswith("RIFFDB_")}
             env["PYTHONPATH"] = str(clean_site)
             proc = subprocess.run(
                 [sys.executable, "-m", "riffdb_mlflow.deployment"],
@@ -527,12 +550,12 @@ def test_deployment_extraction_refuses_symlinks_isolates_versions_and_supports_c
 
     # 3. Private temporary deployment trees have explicit lifetime management and version isolation.
     with (
-        temporary_deployment_tree(version_tag="0.2.6") as tree_v1,
-        temporary_deployment_tree(version_tag="0.2.7") as tree_v2,
+        temporary_deployment_tree(version_tag="0.3.0") as tree_v1,
+        temporary_deployment_tree(version_tag="0.3.1") as tree_v2,
     ):
         assert tree_v1 != tree_v2
-        assert "0.2.6" in tree_v1.name
-        assert "0.2.7" in tree_v2.name
+        assert "0.3.0" in tree_v1.name
+        assert "0.3.1" in tree_v2.name
         assert (tree_v1.stat().st_mode & 0o777) == 0o700
         assert (tree_v2.stat().st_mode & 0o777) == 0o700
         assert (tree_v1 / "riffdb.application.lock.json").is_file()
@@ -548,4 +571,3 @@ def test_deployment_extraction_refuses_symlinks_isolates_versions_and_supports_c
     assert all(r == shared_dest.resolve() for r in results)
     assert (shared_dest / "riffdb.application.lock.json").is_file()
     assert (shared_dest / "src" / "riffdb_mlflow" / "generated" / "client.py").is_file()
-

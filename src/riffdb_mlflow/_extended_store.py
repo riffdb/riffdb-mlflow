@@ -610,7 +610,7 @@ class RiffDBExtendedStoreMixin(RiffDBMCPServerRegistryMixin):
                         if key not in seen:
                             seen.add(key)
                             summaries.append(
-                                _DatasetSummary(  # type: ignore[no-untyped-call]
+                                _DatasetSummary(
                                     experiment_id=exp_str,
                                     name=ds.name,
                                     digest=ds.digest,
@@ -1009,15 +1009,21 @@ class RiffDBExtendedStoreMixin(RiffDBMCPServerRegistryMixin):
         return traces[0]
 
     def batch_get_trace_infos(
-        self, trace_ids: list[str], location: str | None = None
+        self,
+        trace_ids: list[str],
+        location: str | None = None,
+        experiment_ids: list[str] | None = None,
     ) -> list[TraceInfo]:
         if not trace_ids:
             return []
+        allowed_exp_ids = {int(e) for e in experiment_ids} if experiment_ids is not None else None
         infos: list[TraceInfo] = []
         for tid in trace_ids:
             try:
                 exp_id = self._resolve_trace_experiment_id(tid, location=location)
             except MlflowException:
+                continue
+            if allowed_exp_ids is not None and exp_id not in allowed_exp_ids:
                 continue
             client = self._application()  # type: ignore[attr-defined]
             res = client.get_trace(GetTraceParams(experiment_id=exp_id, trace_id=tid))
@@ -1077,14 +1083,22 @@ class RiffDBExtendedStoreMixin(RiffDBMCPServerRegistryMixin):
         )
         return TraceInfoV2.from_v3(updated)
 
-    def batch_get_traces(self, trace_ids: list[str], location: str | None = None) -> list[Trace]:
+    def batch_get_traces(
+        self,
+        trace_ids: list[str],
+        location: str | None = None,
+        experiment_ids: list[str] | None = None,
+    ) -> list[Trace]:
         if not trace_ids:
             return []
+        allowed_exp_ids = {int(e) for e in experiment_ids} if experiment_ids is not None else None
         client = self._application()  # type: ignore[attr-defined]
         if len(trace_ids) > 1 and hasattr(client, "batch_get_traces"):
             by_exp: dict[int, list[str]] = defaultdict(list)
             for tid in trace_ids:
                 exp_id = self._resolve_trace_experiment_id(tid, location=location)
+                if allowed_exp_ids is not None and exp_id not in allowed_exp_ids:
+                    continue
                 if tid not in by_exp[exp_id]:
                     by_exp[exp_id].append(tid)
 
@@ -3075,14 +3089,8 @@ class RiffDBExtendedStoreMixin(RiffDBMCPServerRegistryMixin):
             source_run_id=row.source_run_id,
             status=status,
             status_message=row.status_message,
-            tags=[
-                LoggedModelTag(k, v)  # type: ignore[no-untyped-call]
-                for k, v in tags_dict.items()
-            ],
-            params=[
-                LoggedModelParameter(k, v)  # type: ignore[no-untyped-call]
-                for k, v in params_dict.items()
-            ],
+            tags=[LoggedModelTag(k, v) for k, v in tags_dict.items()],
+            params=[LoggedModelParameter(k, v) for k, v in params_dict.items()],
             metrics=[
                 Metric(
                     key=m["key"],

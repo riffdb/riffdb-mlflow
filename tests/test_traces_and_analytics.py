@@ -48,6 +48,8 @@ from riffdb_mlflow.generated.client import (
     BatchGetTracesFound,
     BatchGetTraceSpansFound,
     CreateExperimentExperimentCreated,
+    CreateIssueEntityIssueCreated,
+    CreateIssueEntityIssueExists,
     CreateRunWithTagsRunCreated,
     DeleteEvaluationDatasetEntityEvaluationDatasetDeleted,
     DeleteIssueEntityIssueDeleted,
@@ -793,6 +795,37 @@ class FakeExtendedRiffDBClient:
         rows = list(self.issues.values())
         return _FakeResult(value=ListIssuesFound(issues=tuple(rows)))  # type: ignore[arg-type]
 
+    def create_issue_entity(self, cmd: Any) -> _FakeResult:
+        if cmd.issue_id in self.issues:
+            return _FakeResult(
+                outcome=CreateIssueEntityIssueExists(),
+                commit_sequence=self._next_commit(),
+            )
+        seq = self._next_commit()
+        iss = SimpleNamespace(
+            scope="global",
+            issue_id=cmd.issue_id,
+            experiment_id=cmd.experiment_id,
+            name=cmd.name,
+            description=cmd.description,
+            status=cmd.status,
+            severity=cmd.severity,
+            root_causes_json=cmd.root_causes_json,
+            source_run_id=cmd.source_run_id,
+            categories_json=cmd.categories_json,
+            created_timestamp_ms=cmd.created_timestamp_ms,
+            last_updated_timestamp_ms=cmd.last_updated_timestamp_ms,
+            created_by=cmd.created_by,
+            last_seen_timestamp_ms=cmd.last_seen_timestamp_ms,
+            last_updated_by=cmd.last_updated_by,
+            metadata_json=cmd.metadata_json,
+        )
+        self.issues[cmd.issue_id] = iss
+        return _FakeResult(
+            outcome=CreateIssueEntityIssueCreated(issue=iss),  # type: ignore[arg-type]
+            commit_sequence=seq,
+        )
+
     def upsert_issue_entity(self, cmd: Any) -> _FakeResult:
         seq = self._next_commit()
         iss = SimpleNamespace(
@@ -809,6 +842,9 @@ class FakeExtendedRiffDBClient:
             created_timestamp_ms=cmd.created_timestamp_ms,
             last_updated_timestamp_ms=cmd.last_updated_timestamp_ms,
             created_by=cmd.created_by,
+            last_seen_timestamp_ms=cmd.last_seen_timestamp_ms,
+            last_updated_by=cmd.last_updated_by,
+            metadata_json=cmd.metadata_json,
         )
         self.issues[cmd.issue_id] = iss
         return _FakeResult(

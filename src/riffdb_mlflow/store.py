@@ -181,9 +181,9 @@ from riffdb_mlflow.generated.client import RunStatus as RiffDBRunStatus
 _SCOPE = "global"
 _DEFAULT_EXPERIMENT_ID = 0
 _DEFAULT_EXPERIMENT_NAME = "Default"
-_PACKED_TAGS_MAX_BYTES = 900_000
-_PACKED_PARAMS_MAX_BYTES = 700_000
-_PACKED_LATEST_METRICS_MAX_BYTES = 400_000
+_PACKED_TAGS_MAX_BYTES = 250_000
+_PACKED_PARAMS_MAX_BYTES = 200_000
+_PACKED_LATEST_METRICS_MAX_BYTES = 150_000
 _COMPILED_SEARCH_PAGE_SIZE = 100
 _COMPILED_RUN_SEARCH_PAGE_SIZE = 100
 _COMPILED_METRIC_HISTORY_PAGE_SIZE = 499
@@ -583,7 +583,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
     @staticmethod
     def _to_riffdb_run_status(status: Any) -> RiffDBRunStatus:
         try:
-            name = MLflowRunStatus.to_string(status)  # type: ignore[no-untyped-call]
+            name = MLflowRunStatus.to_string(status)
             return RiffDBRunStatus[name]
         except (KeyError, TypeError, ValueError) as error:
             raise MlflowException.invalid_parameter_value(
@@ -602,7 +602,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
             if row.lifecycle_stage == LifecycleStage.ACTIVE
             else MLflowLifecycleStage.DELETED
         )
-        info = RunInfo(  # type: ignore[no-untyped-call]
+        info = RunInfo(
             row.run_id,
             str(row.experiment_id),
             row.user_id,
@@ -613,7 +613,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
             row.artifact_uri,
             row.run_name,
         )
-        data = RunData(  # type: ignore[no-untyped-call]
+        data = RunData(
             metrics=[
                 Metric(
                     key,
@@ -626,13 +626,9 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
                 ).items()
             ],
             params=[
-                Param(key, value)  # type: ignore[no-untyped-call]
-                for key, value in cls._decode_params(row.packed_params).items()
+                Param(key, value) for key, value in cls._decode_params(row.packed_params).items()
             ],
-            tags=[
-                RunTag(key, value)  # type: ignore[no-untyped-call]
-                for key, value in cls._decode_tags(row.packed_tags).items()
-            ],
+            tags=[RunTag(key, value) for key, value in cls._decode_tags(row.packed_tags).items()],
         )
         return MLflowRun(
             info,
@@ -671,13 +667,13 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
         last_update_time = (
             row.last_update_time.seconds * 1000 + row.last_update_time.nanos // 1_000_000
         )
-        return MLflowExperiment(  # type: ignore[no-untyped-call]
+        return MLflowExperiment(
             experiment_id=str(row.experiment_id),
             name=row.name,
             artifact_location=row.artifact_location,
             lifecycle_stage=lifecycle,
             tags=[
-                ExperimentTag(key, value)  # type: ignore[no-untyped-call]
+                ExperimentTag(key, value)
                 for key, value in RiffDBTrackingStore._decode_tags(row.packed_tags).items()
             ],
             creation_time=creation_time,
@@ -697,9 +693,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
             view_type = ViewType.ACTIVE_ONLY
         if view_type not in (ViewType.ACTIVE_ONLY, ViewType.DELETED_ONLY, ViewType.ALL):
             raise MlflowException.invalid_parameter_value(f"Invalid view type: {view_type}")
-        stages = MLflowLifecycleStage.view_type_to_stages(  # type: ignore[no-untyped-call]
-            view_type
-        )
+        stages = MLflowLifecycleStage.view_type_to_stages(view_type)
         return tuple(
             LifecycleStage.ACTIVE
             if stage == MLflowLifecycleStage.ACTIVE
@@ -1351,8 +1345,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
                     value_digest=self._digest(tag.value),
                     value_hash=self._hash64(tag.value),
                     packed_tags=self._encode_tags(
-                        ExperimentTag(key, value)  # type: ignore[no-untyped-call]
-                        for key, value in packed.items()
+                        ExperimentTag(key, value) for key, value in packed.items()
                     ),
                     is_gateway=MLFLOW_EXPERIMENT_IS_GATEWAY in packed,
                     expected_revision=row.revision,
@@ -1394,8 +1387,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
                     experiment_id=numeric_id,
                     tag_key=key,
                     packed_tags=self._encode_tags(
-                        ExperimentTag(tag_key, value)  # type: ignore[no-untyped-call]
-                        for tag_key, value in packed.items()
+                        ExperimentTag(tag_key, value) for tag_key, value in packed.items()
                     ),
                     is_gateway=MLFLOW_EXPERIMENT_IS_GATEWAY in packed,
                     expected_revision=row.revision,
@@ -1449,10 +1441,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
                 )
             tags.pop(key, None)
             run_name_val = tags.get(MLFLOW_RUN_NAME, row.run_name)
-            packed_tags = self._encode_run_tags(
-                RunTag(k, v)  # type: ignore[no-untyped-call]
-                for k, v in tags.items()
-            )
+            packed_tags = self._encode_run_tags(RunTag(k, v) for k, v in tags.items())
             result = client.update_run_info(
                 UpdateRunInfoInput(
                     request_id=str(uuid4()),
@@ -1513,10 +1502,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
             next_name = row.run_name if not run_name else self._validate_run_name(run_name)
             tags = self._decode_tags(row.packed_tags)
             tags[MLFLOW_RUN_NAME] = next_name
-            packed_tags = self._encode_run_tags(
-                RunTag(key, value)  # type: ignore[no-untyped-call]
-                for key, value in tags.items()
-            )
+            packed_tags = self._encode_run_tags(RunTag(key, value) for key, value in tags.items())
             result = client.update_run_info(
                 UpdateRunInfoInput(
                     request_id=str(uuid4()),
@@ -1586,9 +1572,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
             run_name or run_name_tag or _generate_random_name()  # type: ignore[no-untyped-call]
         )
         if run_name_tag is None:
-            normalized_tags.append(
-                RunTag(MLFLOW_RUN_NAME, resolved_name)  # type: ignore[no-untyped-call]
-            )
+            normalized_tags.append(RunTag(MLFLOW_RUN_NAME, resolved_name))
         packed_tags = self._encode_run_tags(normalized_tags)
 
         client = self._application()
@@ -2319,8 +2303,7 @@ class RiffDBTrackingStore(RiffDBExtendedStoreMixin):
                     run_id=normalized_id,
                     expected_revision=row.revision,
                     packed_tags=self._encode_run_tags(
-                        RunTag(key, value)  # type: ignore[no-untyped-call]
-                        for key, value in packed_tags.items()
+                        RunTag(key, value) for key, value in packed_tags.items()
                     ),
                     packed_params=self._encode_params(packed_params),
                     packed_latest_metrics=self._encode_latest_metrics(latest),

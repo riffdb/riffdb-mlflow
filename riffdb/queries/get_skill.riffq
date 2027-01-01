@@ -1,0 +1,19 @@
+query GetSkill(
+    $scope: SkillEntity.scope,
+    $organization: SkillEntity.organization,
+    $name: SkillEntity.name,
+) {
+    one skill from SkillEntity
+        where scope == $scope
+          && organization == $organization
+          && name == $name
+        else Missing
+
+    return Found {
+        skill: skill {
+            organization name description packed_icons packed_tags packed_aliases
+            created_by last_updated_by created_at_ms last_updated_at_ms
+        }
+    }
+    outcomes Found | Missing
+}

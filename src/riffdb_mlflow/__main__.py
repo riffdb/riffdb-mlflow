@@ -660,8 +660,8 @@ def _verify_tracking_store(transport: SyncApplicationTransport, database: str) -
     exp_id = store.create_experiment(
         "Store Plugin Experiment",
         tags=[
-            MLflowExperimentTag("team", "ml-platform"),  # type: ignore[no-untyped-call]
-            MLflowExperimentTag("env", "ci"),  # type: ignore[no-untyped-call]
+            MLflowExperimentTag("team", "ml-platform"),
+            MLflowExperimentTag("env", "ci"),
         ],
     )
     by_name = store.get_experiment_by_name("Store Plugin Experiment")
@@ -669,7 +669,7 @@ def _verify_tracking_store(transport: SyncApplicationTransport, database: str) -
         raise RuntimeError("store get_experiment_by_name did not resolve created experiment")
 
     store.rename_experiment(exp_id, "Store Plugin Renamed")
-    store.set_experiment_tag(exp_id, MLflowExperimentTag("owner", "alice"))  # type: ignore[no-untyped-call]
+    store.set_experiment_tag(exp_id, MLflowExperimentTag("owner", "alice"))
     if store.get_experiment(exp_id).tags.get("owner") != "alice":
         raise RuntimeError("store set_experiment_tag did not persist")
     store.delete_experiment_tag(exp_id, "owner")
@@ -718,7 +718,7 @@ def _verify_tracking_store(transport: SyncApplicationTransport, database: str) -
         exp_id,
         user_id="alice",
         start_time=1000,
-        tags=[RunTag("team", "ml-platform")],  # type: ignore[no-untyped-call]
+        tags=[RunTag("team", "ml-platform")],
         run_name="store-run-1",
     )
     run_two = store.create_run(
@@ -744,10 +744,10 @@ def _verify_tracking_store(transport: SyncApplicationTransport, database: str) -
             Metric("special", nan_val, 300, 1),
         ],
         params=[
-            Param("lr", "0.01"),  # type: ignore[no-untyped-call]
-            Param("opt", "adam"),  # type: ignore[no-untyped-call]
+            Param("lr", "0.01"),
+            Param("opt", "adam"),
         ],
-        tags=[RunTag("stage", "eval")],  # type: ignore[no-untyped-call]
+        tags=[RunTag("stage", "eval")],
     )
     fetched = store.get_run(run_one.info.run_id)
     if (
@@ -762,7 +762,7 @@ def _verify_tracking_store(transport: SyncApplicationTransport, database: str) -
         store.log_batch(
             run_one.info.run_id,
             metrics=[],
-            params=[Param("lr", "0.02")],  # type: ignore[no-untyped-call]
+            params=[Param("lr", "0.02")],
             tags=[],
         )
     except MlflowException as exc:
@@ -878,11 +878,11 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
     )
     s.record_logged_model(run_id, {"artifact_path": "model", "flavors": {"python_function": {}}})
     run_with_lineage = s.get_run(run_id)
-    if len(run_with_lineage.inputs.dataset_inputs) != 1:
+    if run_with_lineage.inputs is None or len(run_with_lineage.inputs.dataset_inputs) != 1:
         raise RuntimeError("store log_inputs did not persist dataset_inputs")
     if len(run_with_lineage.inputs.model_inputs) != 1:
         raise RuntimeError("store log_inputs did not persist model_inputs")
-    if len(run_with_lineage.outputs.model_outputs) != 1:
+    if run_with_lineage.outputs is None or len(run_with_lineage.outputs.model_outputs) != 1:
         raise RuntimeError("store log_outputs did not persist model_outputs")
     ds_summaries = s._search_datasets([exp_id])
     if len(ds_summaries) != 1 or ds_summaries[0].name != "eval-ds":
@@ -1221,8 +1221,8 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
         experiment_id=exp_id,
         name="rag-assistant",
         source_run_id=run_id,
-        tags=[LoggedModelTag("framework", "langchain")],  # type: ignore[no-untyped-call]
-        params=[LoggedModelParameter("temperature", "0.2")],  # type: ignore[no-untyped-call]
+        tags=[LoggedModelTag("framework", "langchain")],
+        params=[LoggedModelParameter("temperature", "0.2")],
         model_type="agent",
     )
     fetched_model = s.get_logged_model(created_model.model_id)
@@ -1235,11 +1235,11 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
 
     s.set_logged_model_tags(
         created_model.model_id,
-        [LoggedModelTag("stage", "staging")],  # type: ignore[no-untyped-call]
+        [LoggedModelTag("stage", "staging")],
     )
     s.log_logged_model_params(
         created_model.model_id,
-        [LoggedModelParameter("top_k", "5")],  # type: ignore[no-untyped-call]
+        [LoggedModelParameter("top_k", "5")],
     )
     s.delete_logged_model_tag(created_model.model_id, "framework")
     updated_model = s.get_logged_model(created_model.model_id)
@@ -1429,19 +1429,38 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
         routing_strategy=RoutingStrategy.REQUEST_BASED_TRAFFIC_SPLIT,
         experiment_id=exp_id,
         usage_tracking=True,
+        exclude_content=True,
         created_by="conformance",
     )
-    if gw_endpoint.name != "chat-prod" or len(gw_endpoint.model_mappings) != 1:
+    if (
+        gw_endpoint.name != "chat-prod"
+        or len(gw_endpoint.model_mappings) != 1
+        or gw_endpoint.exclude_content is not True
+    ):
         raise RuntimeError("create_gateway_endpoint failed")
 
     s.set_gateway_endpoint_tag(gw_endpoint.endpoint_id, GatewayEndpointTag(key="env", value="prod"))
-    resolved_cfg = get_endpoint_config("chat-prod", store=s)  # type: ignore[arg-type]
+    resolved_cfg = get_endpoint_config("chat-prod", store=s)
     if (
         resolved_cfg.endpoint_id != gw_endpoint.endpoint_id
         or len(resolved_cfg.models) != 1
         or resolved_cfg.models[0].secret_value != {"api_key": "sk-test-secret-value-123456"}
+        or resolved_cfg.exclude_content is not True
     ):
         raise RuntimeError("get_endpoint_config failed to decrypt gateway secret")
+
+    updated_ep = s.update_gateway_endpoint(
+        gw_endpoint.endpoint_id,
+        usage_tracking=False,
+    )
+    if updated_ep.usage_tracking is not False or updated_ep.exclude_content is not False:
+        raise RuntimeError("update_gateway_endpoint did not reset exclude_content")
+    try:
+        s.update_gateway_endpoint(gw_endpoint.endpoint_id, exclude_content=True)
+        raise RuntimeError("update_gateway_endpoint allowed exclude_content without usage_tracking")
+    except MlflowException:
+        pass
+    s.update_gateway_endpoint(gw_endpoint.endpoint_id, usage_tracking=True, exclude_content=False)
 
     bp = s.create_budget_policy(
         budget_unit=BudgetUnit.USD,
@@ -1472,7 +1491,23 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
     if scorer_ver.scorer_version != 1 or scorer_ver.scorer_id is None:
         raise RuntimeError("register_scorer failed")
 
-    res_cfgs = get_resource_endpoint_configs("scorer", scorer_ver.scorer_id, store=s)  # type: ignore[arg-type]
+    from mlflow.store.tracking.scorer_list_scope import ScorerListScope
+
+    scoped_allow = s.list_scorers(
+        exp_id,
+        scorer_scope=ScorerListScope(experiment_ids=frozenset({exp_id})),
+    )
+    scoped_deny = s.list_scorers(
+        exp_id,
+        scorer_scope=ScorerListScope(
+            experiment_ids=frozenset({exp_id}),
+            excluded_scorer_pairs=frozenset({(exp_id, "safety-judge")}),
+        ),
+    )
+    if len(scoped_allow) != 1 or len(scoped_deny) != 0:
+        raise RuntimeError("ScorerListScope filtering failed in list_scorers")
+
+    res_cfgs = get_resource_endpoint_configs("scorer", scorer_ver.scorer_id, store=s)
     if len(res_cfgs) != 1 or res_cfgs[0].endpoint_id != gw_endpoint.endpoint_id:
         raise RuntimeError("get_resource_endpoint_configs failed for bound scorer")
 
@@ -1513,6 +1548,7 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
 
     # 9. Server Job Store (RiffDBJobStore)
     from mlflow.entities._job_status import JobStatus
+    from mlflow.store.jobs.abstract_store import JobUpdateStatus
 
     from riffdb_mlflow.job_store import RiffDBJobStore
 
@@ -1524,17 +1560,43 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
         job_name="online_scoring_eval",
         params=json.dumps({"experiment_id": exp_id, "batch_size": 10}),
         timeout=60.0,
+        creator="conformance-user",
+        executor_backend="huey",
     )
-    if job.status != JobStatus.PENDING:
-        raise RuntimeError("create_job did not initialize PENDING status")
-    job_store.start_job(job.job_id)
+    if (
+        job.status != JobStatus.PENDING
+        or job.creator != "conformance-user"
+        or job.executor_backend != "huey"
+    ):
+        raise RuntimeError("create_job did not initialize PENDING/creator/executor_backend")
+    if job_store.claim_job(job.job_id, lease_duration=30.0) != JobUpdateStatus.APPLIED:
+        raise RuntimeError("claim_job failed")
+    if job_store.claim_job(job.job_id, lease_duration=30.0) != JobUpdateStatus.WRONG_STATE:
+        raise RuntimeError("double claim_job did not return WRONG_STATE")
+    if job_store.renew_job_lease(job.job_id, lease_duration=60.0) != JobUpdateStatus.APPLIED:
+        raise RuntimeError("renew_job_lease failed")
+    if job_store.mark_job_needs_recovery(job.job_id) != JobUpdateStatus.APPLIED:
+        raise RuntimeError("mark_job_needs_recovery failed")
+    if job_store.reattach_job(job.job_id, lease_duration=30.0) != JobUpdateStatus.APPLIED:
+        raise RuntimeError("reattach_job failed")
+    if job_store.retry_job(job.job_id) != 1:
+        raise RuntimeError("retry_job did not increment retry_count")
+    if job_store.claim_job(job.job_id, lease_duration=30.0) != JobUpdateStatus.APPLIED:
+        raise RuntimeError("re-claim after retry_job failed")
     job_store.update_status_details(job.job_id, {"worker_pid": 12345})
-    job_store.finish_job(job.job_id, json.dumps({"evaluated": 10}))
+    job_store.report_job_result(
+        job.job_id,
+        JobStatus.SUCCEEDED,
+        result=json.dumps({"evaluated": 10}),
+    )
     finished_job = job_store.get_job(job.job_id)
     if (
         finished_job.status != JobStatus.SUCCEEDED
         or finished_job.parsed_result != {"evaluated": 10}
         or finished_job.status_details != {"worker_pid": 12345}
+        or finished_job.retry_count != 1
+        or finished_job.creator != "conformance-user"
+        or finished_job.executor_backend != "huey"
     ):
         raise RuntimeError("RiffDBJobStore lifecycle verification failed")
     listed_jobs = list(
@@ -1604,18 +1666,207 @@ def _verify_extended_tracking_store(store: object, exp_id: str, run_id: str) -> 
         raise RuntimeError("set_review_queue_item_status failed")
     s.delete_review_queue(user_rq.queue_id)
 
+    from mlflow.utils.issue_utils import ISSUE_PULL_REQUEST_URL_KEY
+
+    pr_url = "https://github.com/example-org/example-repo/pull/42"
     issue = s.create_issue(
         experiment_id=exp_id,
         name="Latency regression",
         description="High latency on retrieval span",
         severity=IssueSeverity.HIGH,
+        categories=["latency", "execution"],
+        created_by="conformance-bot",
+        issue_id="iss-conformance-01",
+        last_seen_timestamp=1_700_000_000_000,
+        metadata={ISSUE_PULL_REQUEST_URL_KEY: pr_url, "env": "staging"},
     )
-    updated_issue = s.update_issue(issue.issue_id, status=IssueStatus.RESOLVED)
     if (
-        updated_issue.status != IssueStatus.RESOLVED
-        or len(s.search_issues(experiment_id=exp_id)) != 1
+        issue.issue_id != "iss-conformance-01"
+        or issue.last_seen_timestamp != 1_700_000_000_000
+        or issue.metadata != {ISSUE_PULL_REQUEST_URL_KEY: pr_url, "env": "staging"}
     ):
-        raise RuntimeError("Issue CRUD verification failed")
+        raise RuntimeError("create_issue 3.19 fields failed")
+    try:
+        s.create_issue(
+            experiment_id=exp_id,
+            name="Dup issue",
+            description="Should conflict",
+            issue_id="iss-conformance-01",
+        )
+        raise RuntimeError("duplicate issue_id did not raise RESOURCE_ALREADY_EXISTS")
+    except MlflowException as exc:
+        if exc.error_code != "RESOURCE_ALREADY_EXISTS":
+            raise
+
+    updated_issue = s.update_issue(
+        issue.issue_id,
+        last_seen_timestamp=1_600_000_000_000,  # older than existing -> must not move backwards
+        last_updated_by="reviewer-2",
+        metadata={"ticket": "OPS-1"},
+        delete_metadata_keys=["env"],
+    )
+    if (
+        updated_issue.last_seen_timestamp != 1_700_000_000_000
+        or updated_issue.last_updated_by != "reviewer-2"
+        or updated_issue.metadata != {ISSUE_PULL_REQUEST_URL_KEY: pr_url, "ticket": "OPS-1"}
+    ):
+        raise RuntimeError("update_issue 3.19 metadata/last_seen semantics failed")
+
+    basic_page = s.search_issues(
+        experiment_id=exp_id,
+        name="latency",
+        statuses=[IssueStatus.PENDING.value],
+        severities=[IssueSeverity.HIGH.value],
+        categories=[" LATENCY "],
+        order_by=["last_seen_timestamp DESC"],
+        include_total_count=True,
+        view="basic",
+    )
+    if (
+        len(basic_page) != 1
+        or basic_page.total_count != 1
+        or basic_page[0].description != ""
+        or basic_page[0].metadata is not None
+    ):
+        raise RuntimeError("search_issues 3.19 filtering/total_count/basic view failed")
+
+    merged_count = s.resolve_issues_for_merged_pull_request(
+        int(exp_id), "https://github.com/EXAMPLE-ORG/example-repo/pull/42"
+    )
+    resolved_issue = s.get_issue(issue.issue_id)
+    if (
+        merged_count != 1
+        or resolved_issue.status != IssueStatus.RESOLVED
+        or resolved_issue.last_updated_by != "pull request webhook"
+    ):
+        raise RuntimeError("resolve_issues_for_merged_pull_request failed")
+    # Reopening and replaying the webhook must NOT re-resolve already merged PR links.
+    s.update_issue(issue.issue_id, status=IssueStatus.PENDING)
+    if s.resolve_issues_for_merged_pull_request(int(exp_id), pr_url) != 0:
+        raise RuntimeError("replayed PR merge webhook resolved an already-merged link")
+
+    # 11. MLflow 3.18+ Skill Registry (20 methods)
+    from mlflow.entities.skill import SkillStatus
+
+    skill = s.create_skill(
+        name="code-reviewer",
+        organization="acme",
+        description="Reviews pull requests",
+        created_by="conformance",
+    )
+    if (
+        skill.name != "code-reviewer"
+        or skill.organization != "acme"
+        or skill.latest_version is not None
+    ):
+        raise RuntimeError("create_skill failed")
+    updated_skill = s.update_skill(
+        "code-reviewer",
+        organization="acme",
+        description="Reviews pull requests thoroughly",
+        last_updated_by="conformance-2",
+    )
+    if updated_skill.description != "Reviews pull requests thoroughly":
+        raise RuntimeError("update_skill failed")
+    s.set_skill_tag("code-reviewer", "team", "platform", organization="acme")
+
+    digest_a = "a" * 64
+    digest_b = "b" * 64
+    sv1 = s.create_skill_version(
+        name="code-reviewer",
+        organization="acme",
+        source_type="git",
+        source="https://github.com/acme/skills.git",
+        ref="main",
+        subpath="skills/code-reviewer",
+        digest=digest_a,
+        status=SkillStatus.ACTIVE.value,
+        created_by="conformance",
+        expected_parent_exists=True,
+    )
+    if sv1.version != 1 or sv1.status != SkillStatus.ACTIVE:
+        raise RuntimeError("create_skill_version v1 failed")
+    s.set_skill_version_tag("code-reviewer", 1, "release", "v1", organization="acme")
+    s.set_skill_alias("code-reviewer", "prod", 1, organization="acme")
+    if s.get_skill_version_by_alias("code-reviewer", "prod", organization="acme").version != 1:
+        raise RuntimeError("get_skill_version_by_alias failed")
+    if s.get_skill_version_by_alias("code-reviewer", "latest", organization="acme").version != 1:
+        raise RuntimeError("get_skill_version_by_alias('latest') failed")
+    if s.get_latest_skill_version("code-reviewer", organization="acme").version != 1:
+        raise RuntimeError("get_latest_skill_version failed")
+
+    sv2 = s.create_skill_version(
+        name="code-reviewer",
+        organization="acme",
+        source_type="git",
+        source="https://github.com/acme/skills.git",
+        ref="main",
+        subpath="skills/code-reviewer",
+        digest=digest_b,
+        status=SkillStatus.DRAFT.value,
+        created_by="conformance",
+    )
+    # Active v1 wins over draft v2 for latest resolution.
+    if s.get_skill("code-reviewer", organization="acme").latest_version != 1:
+        raise RuntimeError("Skill latest_version did not prefer ACTIVE over DRAFT")
+    s.update_skill_version(
+        "code-reviewer",
+        sv2.version,
+        organization="acme",
+        status=SkillStatus.ACTIVE,
+        last_updated_by="conformance",
+    )
+    if s.get_skill("code-reviewer", organization="acme").latest_version != 2:
+        raise RuntimeError("Skill latest_version did not advance after activating v2")
+    s.update_skill_version(
+        "code-reviewer",
+        sv2.version,
+        organization="acme",
+        status=SkillStatus.DEPRECATED,
+    )
+    s.delete_skill_version("code-reviewer", sv2.version, organization="acme")
+    if len(s.search_skill_versions("code-reviewer", organization="acme")) != 1:
+        raise RuntimeError("search_skill_versions did not exclude soft-deleted version")
+
+    bulk_vers = s.bulk_register_skills(
+        [
+            {
+                "name": "code-reviewer",
+                "source": "https://github.com/acme/skills.git",
+                "ref": "main",
+                "subpath": "skills/code-reviewer",
+                "digest": digest_a,
+            },
+            {
+                "name": "doc-writer",
+                "source": "https://github.com/acme/skills.git",
+                "ref": "main",
+                "subpath": "skills/doc-writer",
+                "digest": digest_b,
+            },
+        ],
+        organization="acme",
+        created_by="conformance",
+        expected_parent_exists={"code-reviewer": True, "doc-writer": False},
+    )
+    if [v.name for v in bulk_vers] != ["code-reviewer", "doc-writer"] or bulk_vers[0].version != 1:
+        raise RuntimeError("bulk_register_skills reuse/create failed")
+
+    searched_skills = s.search_skills(
+        filter_string="tags.team = 'platform'",
+        include_skill_identities=[("acme", "code-reviewer"), ("acme", "doc-writer")],
+        exclude_skill_identities=[("acme", "doc-writer")],
+    )
+    if [sk.name for sk in searched_skills] != ["code-reviewer"]:
+        raise RuntimeError("search_skills filter/include/exclude failed")
+
+    s.delete_skill_version_tag("code-reviewer", 1, "release", organization="acme")
+    s.delete_skill_alias("code-reviewer", "prod", organization="acme")
+    s.delete_skill_tag("code-reviewer", "team", organization="acme")
+    reclaimed = s.delete_skill_and_collect_artifacts("code-reviewer", organization="acme")
+    if reclaimed != []:
+        raise RuntimeError(f"unexpected owned upload paths for git skill: {reclaimed}")
+    s.delete_skill("doc-writer", organization="acme")
 
 
 def main() -> None:

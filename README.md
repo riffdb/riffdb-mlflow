@@ -1,32 +1,33 @@
 # riffdb-mlflow
 
-`riffdb-mlflow` (`0.2.6`) is a compiled RiffDB tracking-store, model-registry,
-and server job-store plugin for **MLflow 3.15.x** (`mlflow~=3.15.1`, including `3.15.1` and `3.15.2` patch releases) targeting **RiffDB 0.2.5**.
+`riffdb-mlflow` (`0.3.1`) is a compiled RiffDB tracking-store, model-registry,
+and server job-store plugin for **MLflow 3.19.x** (`mlflow~=3.19.0`) targeting **RiffDB 0.3.1**.
 It is an out-of-tree integration: no MLflow-specific code, vocabulary, routes,
 or schemas belong in the RiffDB repository.
 
-## Supported MLflow 3.15.x Surface
+## Supported MLflow 3.19.x Surface
 
 The package registers the `riffdb` scheme in both official MLflow plugin groups:
 
 - `mlflow.tracking_store` → `riffdb_mlflow.store:RiffDBTrackingStore`
 - `mlflow.model_registry_store` → `riffdb_mlflow.registry_store:RiffDBModelRegistryStore`
 
-| MLflow 3.15.1 Domain | Status | Notes |
+| MLflow 3.19.0 Domain | Status | Notes |
 |---|---|---|
 | **Experiments & Runs** (`AbstractStore`) | Supported | Atomic experiment/run creation with tags, lifecycle transitions, `=`, `!=`, `LIKE`, `ILIKE`, `IS NULL`, and `IS NOT NULL` experiment search (including MLflow 3.15 UI gateway-tag filters), bounded atomic `log_batch` (IEEE-754 metrics, parameters, tags), `get_metric_history`, bulk metric history intervals, `log_inputs`, `log_outputs`, `_search_datasets`, and `record_logged_model`. |
 | **Traces & Out-of-Order Spans** (`TraceInfo`, `Span`) | Supported | `start_trace`, `get_trace`, `get_trace_info`, `batch_get_traces`, `batch_get_trace_infos`, `log_spans`, `log_spans_async`, `ingest_spans_out_of_order`, `search_traces`, `delete_traces`, `set_trace_tag`, `delete_trace_tag`, `link_traces_to_run`, `unlink_traces_from_run`, `link_prompts_to_trace`, and `calculate_trace_filter_correlation`. |
 | **Assessments, Label Schemas & Review Queues** (`Feedback`, `Expectation`, `LabelSchema`, `ReviewQueue`) | Supported | `create_assessment`, `get_assessment`, `update_assessment`, `delete_assessment`, `create_label_schema`, `list_label_schemas` (with default `"feedback"` seeding), `create_review_queue`, `get_or_create_user_queue`, `list_review_queues`, `add_items_to_review_queue`, `list_review_queue_items`, and `set_review_queue_item_status`. |
-| **Evaluation Datasets & Issues** (`EvaluationDataset`, `Issue`) | Supported | `create_dataset`, `get_dataset`, `search_datasets`, `delete_dataset`, `upsert_dataset_records`, `_load_dataset_records`, `delete_dataset_records`, dataset tags/experiment links, `create_issue`, `get_issue`, `search_issues`, and `update_issue`. |
+| **Evaluation Datasets & Issues** (`EvaluationDataset`, `Issue`) | Supported | `create_dataset`, `get_dataset`, `search_datasets`, `delete_dataset`, `upsert_dataset_records`, `_load_dataset_records`, `delete_dataset_records`, dataset tags/experiment links, `create_issue`, `get_issue`, `search_issues` (including name/status/severity/category filters, keyset `order_by`, `total_count`, and `view="basic"`), `update_issue` (metadata merge/delete, `last_seen_timestamp`), and `resolve_issues_for_merged_pull_request`. |
 | **Columnar Trace Metrics & Rollups** (`query_trace_metrics`) | Supported | Contract-declared scalar columnar projections (`TraceAnalytics`, `SpanAnalytics`, `AssessmentAnalytics`) and event-driven rollups (`SpanModelRollup`) queried via `source projected` in RiffQL. Cold or zero-row projections report ready and return empty metric series without error on RiffDB `0.2.2+`. |
 | **Logged Models** (`LoggedModel`) | Supported | `create_logged_model`, `get_logged_model`, `delete_logged_model`, `finalize_logged_model`, `set_logged_model_tags`, `delete_logged_model_tag`, `log_logged_model_params`, and `search_logged_models`. |
 | **Model Registry** (`mlflow.model_registry_store`) | Supported | All 21 abstract methods on `mlflow.store.model_registry.AbstractStore`: registered models, model versions, stages, aliases, tags, and download URIs. Works automatically when `--registry-store-uri` defaults to `--backend-store-uri riffdb://<db>`. |
 | **Prompt Registry** (`create_prompt`, `search_prompts`, etc.) | Supported | All 16 concrete Prompt Registry methods on `mlflow.store.model_registry.AbstractStore` backed by `RiffDBModelRegistryStore` registered-model and model-version primitives. |
 | **Registry Webhooks** (`create_webhook`, `list_webhooks`, etc.) | Supported | All 6 webhook lifecycle and event-filtering methods on `RiffDBModelRegistryStore`. |
-| **MCP Server Registry** (`MCPServerRegistryMixin`) | Supported | Implemented on `RiffDBTrackingStore` (`create_mcp_server`, `search_mcp_servers`, versions, aliases, tags, and access endpoints), backing `/ajax-api/3.0/mlflow/mcp-servers` and the MLflow 3.15 MCP Registry UI. |
+| **MCP Server Registry** (`MCPServerRegistryMixin`) | Supported | Implemented on `RiffDBTrackingStore` (`create_mcp_server`, `search_mcp_servers`, versions, aliases, tags, and access endpoints), backing `/ajax-api/3.0/mlflow/mcp-servers` and the MLflow 3.19 MCP Registry UI. |
+| **Skill Registry** (`SkillRegistryMixin`) | Supported | All 20 `SkillRegistryMixin` methods on `RiffDBTrackingStore` (`create_skill`, `get_skill`, `update_skill`, `delete_skill`, `delete_skill_and_collect_artifacts`, `search_skills`, `create_skill_version`, `bulk_register_skills`, `get_skill_version`, `search_skill_versions`, `update_skill_version`, `delete_skill_version`, `get_latest_skill_version`, `get_skill_version_by_alias`, aliases, and skill/version tags). |
 | **UI-Managed AI Gateway & Guardrails** (`GatewayStoreMixin`) | Supported | All 36 `GatewayStoreMixin` methods (secrets with envelope KEK encryption and `SecretCache`, model definitions, endpoints, model mappings, fallback/routing configs, endpoint tags, resource bindings, budget policies, budget window spend, and gateway guardrails) plus live `/gateway/<endpoint>/mlflow/invocations` `config_resolver` dispatch (including custom OpenAI-compatible `api_base` URLs such as local Ollama endpoints via `auth_config={"api_base": "http://localhost:11434/v1"}` or `OPENAI_API_BASE`). |
 | **Scorers & Online Scoring** (`register_scorer`, `OnlineScoringConfig`) | Supported | Versioned scorer registration with automatic gateway endpoint-name-to-ID binding, `get_scorer`, `list_scorers`, `list_scorer_versions`, `delete_scorer`, `upsert_online_scoring_config`, `get_active_online_scorers`, and `find_completed_sessions`. |
-| **Server-Side Job Runner** (`RiffDBJobStore` / `mlflow.server.jobs`) | Supported | Full 12-method `AbstractJobStore` implementation (`create_job`, `start_job`, `reset_job`, `finish_job`, `mark_job_timed_out`, `fail_job`, `retry_or_fail_job`, `list_jobs`, `get_job`, `cancel_job`, `update_status_details`, `delete_jobs`) automatically wired into `mlflow server` and Huey job workers when `--backend-store-uri` is `riffdb://<db>`. |
+| **Server-Side Job Runner** (`RiffDBJobStore` / `mlflow.server.jobs`) | Supported | Full 19-method `AbstractJobStore` implementation (`create_job`, `start_job`, `claim_job`, `renew_job_lease`, `mark_job_needs_recovery`, `reattach_job`, `requeue_job`, `retry_job`, `report_job_result`, `reset_job`, `finish_job`, `mark_job_timed_out`, `fail_job`, `retry_or_fail_job`, `list_jobs`, `get_job`, `cancel_job`, `update_status_details`, `delete_jobs`) automatically wired into `mlflow server` and Huey job workers when `--backend-store-uri` is `riffdb://<db>`. |
 
 ## Python Version Boundary & Optional Extras
 

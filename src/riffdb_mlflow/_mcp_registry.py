@@ -26,7 +26,7 @@ from mlflow.protos.databricks_pb2 import (
 )
 from mlflow.store.entities.paged_list import PagedList
 from mlflow.store.tracking import SEARCH_MAX_RESULTS_DEFAULT
-from mlflow.store.tracking.mcp_server_registry.abstract_mixin import (
+from mlflow.store.tracking.mcp_server_registry.abstract_mixin import (  # type: ignore[attr-defined]
     NOT_SET,
     MCPIcon,
 )
@@ -39,12 +39,14 @@ from mlflow.utils.search_utils import (
 from mlflow.utils.semver_utils import encode_prerelease_sort_key, parse_semver
 from mlflow.utils.validation import (
     _strip_mcp_icon_response_fields,
-    _validate_mcp_icon_payloads,
     _validate_mcp_initial_status,
     _validate_mcp_tool_payloads,
 )
+from mlflow.utils.validation import (
+    _validate_icon_payloads as _validate_mcp_icon_payloads,
+)
 
-from riffdb_mlflow._gateway_and_scorers import RiffDBGatewayAndScorerMixin
+from riffdb_mlflow._skill_registry import RiffDBSkillRegistryMixin
 from riffdb_mlflow.generated.client import (
     CreateMCPServerEntityInput,
     CreateMCPServerEntityMCPServerCreated,
@@ -248,8 +250,8 @@ def _compare_value(actual: Any, comparator: str, expected: Any) -> bool:
     return False
 
 
-class RiffDBMCPServerRegistryMixin(RiffDBGatewayAndScorerMixin):
-    """Compiled RiffDB implementation of MLflow 3.15 MCP Server Registry and AI Gateway mixins."""
+class RiffDBMCPServerRegistryMixin(RiffDBSkillRegistryMixin):
+    """Compiled RiffDB implementation of MLflow 3.19 MCP, Skill Registry, and AI Gateway mixins."""
 
     def _mcp_client(self) -> Any:
         return self._application()  # type: ignore[attr-defined]

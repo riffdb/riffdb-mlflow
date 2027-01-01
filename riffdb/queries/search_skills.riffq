@@ -1,0 +1,19 @@
+query SearchSkills(
+    $scope: SkillEntity.scope,
+    $limit: Limit<25> = 25,
+    $after: Cursor?,
+) {
+    many skills from SkillEntity
+        where scope == $scope
+        order by organization asc, name asc
+        take $limit after $after
+        else IntegrityFailure
+
+    return Found {
+        skills: skills {
+            organization name description packed_icons packed_tags packed_aliases
+            created_by last_updated_by created_at_ms last_updated_at_ms
+        }
+    }
+    outcomes Found | IntegrityFailure
+}

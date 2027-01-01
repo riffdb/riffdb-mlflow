@@ -1,0 +1,23 @@
+query ListSkillVersionsBySkill(
+    $scope: SkillVersionEntity.scope,
+    $organization: SkillVersionEntity.organization,
+    $name: SkillVersionEntity.name,
+    $limit: Limit<25> = 25,
+    $after: Cursor?,
+) {
+    many versions from SkillVersionEntity
+        where scope == $scope
+          && organization == $organization
+          && name == $name
+        order by skill_version asc
+        take $limit after $after
+        else IntegrityFailure
+
+    return Found {
+        versions: versions {
+            organization name skill_version source_type source_uri git_ref subpath digest
+            status packed_tags created_by last_updated_by created_at_ms last_updated_at_ms
+        }
+    }
+    outcomes Found | IntegrityFailure
+}

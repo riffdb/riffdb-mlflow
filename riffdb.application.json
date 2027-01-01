@@ -12,7 +12,7 @@
   "migrations": [],
   "query_modules": [
     {
-      "name": "riffdb_mlflow",
+      "name": "mlflow",
       "version": 1,
       "queries": [
         {
@@ -136,6 +136,14 @@
           "source": "riffdb/queries/get_server_job.riffq"
         },
         {
+          "name": "GetSkill",
+          "source": "riffdb/queries/get_skill.riffq"
+        },
+        {
+          "name": "GetSkillVersion",
+          "source": "riffdb/queries/get_skill_version.riffq"
+        },
+        {
           "name": "GetTrace",
           "source": "riffdb/queries/get_trace.riffq"
         },
@@ -198,6 +206,10 @@
         {
           "name": "ListServerJobs",
           "source": "riffdb/queries/list_server_jobs.riffq"
+        },
+        {
+          "name": "ListSkillVersionsBySkill",
+          "source": "riffdb/queries/list_skill_versions_by_skill.riffq"
         },
         {
           "name": "QueryAssessmentAnalytics",
@@ -376,6 +388,10 @@
           "source": "riffdb/queries/search_runs_composable.riffq"
         },
         {
+          "name": "SearchSkills",
+          "source": "riffdb/queries/search_skills.riffq"
+        },
+        {
           "name": "SearchTraces",
           "source": "riffdb/queries/search_traces.riffq"
         }
@@ -419,6 +435,8 @@
         "GetRunLineage",
         "GetScorer",
         "GetServerJob",
+        "GetSkill",
+        "GetSkillVersion",
         "GetTrace",
         "ListEvaluationDatasets",
         "ListGatewayBudgetPolicies",
@@ -435,6 +453,7 @@
         "ListReviewQueues",
         "ListScorers",
         "ListServerJobs",
+        "ListSkillVersionsBySkill",
         "QueryAssessmentAnalytics",
         "QuerySpanAnalytics",
         "QuerySpanModelRollup",
@@ -479,16 +498,20 @@
         "SearchRunsByName",
         "SearchRunsByStatus",
         "SearchRunsComposable",
+        "SearchSkills",
         "SearchTraces"
       ],
       "commands": [
         "CreateExperiment",
         "CreateExperimentWithTags",
+        "CreateIssueEntity",
         "CreateMCPServerEntity",
         "CreateMCPServerVersionEntity",
         "CreateRegisteredModelEntity",
         "CreateRun",
         "CreateRunWithTags",
+        "CreateSkillEntity",
+        "CreateSkillVersionEntity",
         "DeleteEvaluationDatasetEntity",
         "DeleteExperiment",
         "DeleteExperimentTag",
@@ -508,6 +531,8 @@
         "DeleteRun",
         "DeleteScorerEntity",
         "DeleteServerJobEntity",
+        "DeleteSkillEntity",
+        "DeleteSkillVersionEntity",
         "DeleteTrace",
         "DeleteTraceAssessment",
         "DeleteTraceSpan",
@@ -536,7 +561,11 @@
         "UpsertReviewQueueEntity",
         "UpsertRunLineage",
         "UpsertScorerEntity",
+        "SetServerJobOutcomeEntity",
+        "TransitionServerJobEntity",
         "UpsertServerJobEntity",
+        "UpsertSkillEntity",
+        "UpsertSkillVersionEntity",
         "UpsertTrace",
         "UpsertTraceAssessment",
         "ValidateRunActive"
@@ -581,6 +610,8 @@
         "GetRunLineage",
         "GetScorer",
         "GetServerJob",
+        "GetSkill",
+        "GetSkillVersion",
         "GetTrace",
         "ListEvaluationDatasets",
         "ListGatewayBudgetPolicies",
@@ -597,6 +628,7 @@
         "ListReviewQueues",
         "ListScorers",
         "ListServerJobs",
+        "ListSkillVersionsBySkill",
         "QueryAssessmentAnalytics",
         "QuerySpanAnalytics",
         "QuerySpanModelRollup",
@@ -641,16 +673,20 @@
         "SearchRunsByName",
         "SearchRunsByStatus",
         "SearchRunsComposable",
+        "SearchSkills",
         "SearchTraces"
       ],
       "commands": [
         "CreateExperiment",
         "CreateExperimentWithTags",
+        "CreateIssueEntity",
         "CreateMCPServerEntity",
         "CreateMCPServerVersionEntity",
         "CreateRegisteredModelEntity",
         "CreateRun",
         "CreateRunWithTags",
+        "CreateSkillEntity",
+        "CreateSkillVersionEntity",
         "DeleteEvaluationDatasetEntity",
         "DeleteExperiment",
         "DeleteExperimentTag",
@@ -670,6 +706,8 @@
         "DeleteRun",
         "DeleteScorerEntity",
         "DeleteServerJobEntity",
+        "DeleteSkillEntity",
+        "DeleteSkillVersionEntity",
         "DeleteTrace",
         "DeleteTraceAssessment",
         "DeleteTraceSpan",
@@ -698,7 +736,11 @@
         "UpsertReviewQueueEntity",
         "UpsertRunLineage",
         "UpsertScorerEntity",
+        "SetServerJobOutcomeEntity",
+        "TransitionServerJobEntity",
         "UpsertServerJobEntity",
+        "UpsertSkillEntity",
+        "UpsertSkillVersionEntity",
         "UpsertTrace",
         "UpsertTraceAssessment",
         "ValidateRunActive"
@@ -743,6 +785,8 @@
         "GetRunLineage",
         "GetScorer",
         "GetServerJob",
+        "GetSkill",
+        "GetSkillVersion",
         "GetTrace",
         "ListEvaluationDatasets",
         "ListGatewayBudgetPolicies",
@@ -759,6 +803,7 @@
         "ListReviewQueues",
         "ListScorers",
         "ListServerJobs",
+        "ListSkillVersionsBySkill",
         "QueryAssessmentAnalytics",
         "QuerySpanAnalytics",
         "QuerySpanModelRollup",
@@ -803,16 +848,20 @@
         "SearchRunsByName",
         "SearchRunsByStatus",
         "SearchRunsComposable",
+        "SearchSkills",
         "SearchTraces"
       ],
       "commands": [
         "CreateExperiment",
         "CreateExperimentWithTags",
+        "CreateIssueEntity",
         "CreateMCPServerEntity",
         "CreateMCPServerVersionEntity",
         "CreateRegisteredModelEntity",
         "CreateRun",
         "CreateRunWithTags",
+        "CreateSkillEntity",
+        "CreateSkillVersionEntity",
         "DeleteEvaluationDatasetEntity",
         "DeleteExperiment",
         "DeleteExperimentTag",
@@ -832,6 +881,8 @@
         "DeleteRun",
         "DeleteScorerEntity",
         "DeleteServerJobEntity",
+        "DeleteSkillEntity",
+        "DeleteSkillVersionEntity",
         "DeleteTrace",
         "DeleteTraceAssessment",
         "DeleteTraceSpan",
@@ -860,7 +911,11 @@
         "UpsertReviewQueueEntity",
         "UpsertRunLineage",
         "UpsertScorerEntity",
+        "SetServerJobOutcomeEntity",
+        "TransitionServerJobEntity",
         "UpsertServerJobEntity",
+        "UpsertSkillEntity",
+        "UpsertSkillVersionEntity",
         "UpsertTrace",
         "UpsertTraceAssessment",
         "ValidateRunActive"

@@ -2,32 +2,33 @@
 
 ## Compatibility target
 
-`riffdb-mlflow` (`0.2.6`) pins **MLflow `3.15.1`** and **RiffDB `0.2.5`** and
+`riffdb-mlflow` (`0.3.1`) pins **MLflow `3.19.0`** and **RiffDB `0.3.1`** and
 registers the `riffdb` URI scheme in both official MLflow entry-point groups:
 
 - `mlflow.tracking_store` → `riffdb_mlflow.store:RiffDBTrackingStore`
 - `mlflow.model_registry_store` → `riffdb_mlflow.registry_store:RiffDBModelRegistryStore`
 
 The package implements the tracking, tracing, evaluation assessment, columnar
-trace metrics, logged-model, MCP server registry, UI-managed AI Gateway,
-gateway guardrails, evaluation scorers & online scoring, model registry, prompt
-registry, registry webhook, and server-side job store (`RiffDBJobStore`)
+trace metrics, logged-model, MCP server registry, skill registry, UI-managed AI
+Gateway, gateway guardrails, evaluation scorers & online scoring, model registry,
+prompt registry, registry webhook, and server-side job store (`RiffDBJobStore`)
 backends. Artifact payloads remain in the artifact repository named by MLflow's
 `artifact_uri` argument (or default to `_MLFLOW_SERVER_ARTIFACT_ROOT` /
 `./mlruns` when `artifact_uri` is omitted).
 
-MLflow 3.15.1's tracking `AbstractStore` has sixteen abstract methods, its
+MLflow 3.19.0's tracking `AbstractStore` has sixteen abstract methods, its
 model registry `AbstractStore` has twenty-one abstract methods, and its
-`AbstractJobStore` has twelve abstract methods. The compatibility gate in
+`AbstractJobStore` has nineteen abstract methods. The compatibility gate in
 `tests/test_surface.py` records all three abstract surfaces as well as the
-concrete extended surfaces (`TraceInfo`/`Span`, `Assessment`, `LoggedModel`,
-`MCPServerRegistryMixin`, `GatewayStoreMixin`, `Scorer`, `Prompt`, and
-`Webhook`) and fails when a pinned upstream upgrade changes the surface.
+concrete extended surfaces (`TraceInfo`/`Span`, `Assessment`, `LoggedModel`, `MCPServerRegistryMixin`,
+`SkillRegistryMixin`, `GatewayStoreMixin`, `Scorer`, `Prompt`, and `Webhook`)
+and fails when a pinned upstream upgrade changes the surface.
 
-Because upstream MLflow 3.15 hardcodes `isinstance(store, SqlAlchemyStore)` or
-SQL URI scheme checks in four places (`mlflow.server.gateway_api._validate_store`,
+Because upstream MLflow 3.19 hardcodes `isinstance(store, SqlAlchemyStore)` or
+SQL URI scheme checks in five places (`mlflow.server.gateway_api._validate_store`,
 `mlflow.store.tracking.gateway.config_resolver`, `mlflow.server.jobs.utils._check_requirements`,
-and `mlflow.server.handlers._get_job_store`), `riffdb-mlflow` installs a
+`mlflow.server.handlers` (`_get_job_store` and `build_server_info_payload`), and
+`mlflow.server.issue_merge_api._resolve_target_issues`), `riffdb-mlflow` installs a
 lightweight `sys.meta_path` import hook (`riffdb_mlflow._mlflow_hooks`,
 autoloaded via `riffdb_mlflow_autoload.pth` on Python startup in both the
 `mlflow server` parent process and spawned Huey job-runner child processes)
@@ -55,6 +56,7 @@ to `mlflow server` over REST are unaffected and support Python 3.10–3.13.
 | Logged Models | Full `LoggedModel` lifecycle, params, tags, and search |
 | Model & Prompt Registry | Registered models, versions, stage transitions, aliases, tags, prompt registry (`create_prompt`, `create_prompt_version`, `search_prompts`), and registry webhooks |
 | MCP Server Registry | MCP servers, versions, aliases, tags, and access endpoints via `RiffDBMCPServerRegistryMixin` |
+| Skill Registry | Skills, versions, bulk registration, aliases (`latest` + named), tags, and artifact-collecting hard deletes via `RiffDBSkillRegistryMixin` |
 | AI Gateway & Guardrails | Encrypted secrets (`KEKManager` + `SecretCache`), model definitions, endpoints, mappings, tags, resource bindings, budget policies, budget window spend, guardrails, and live invocation config resolution via `RiffDBGatewayAndScorerMixin` |
 | Scorers & Online Scoring | Versioned scorer CRUD, gateway endpoint binding resolution, online scoring configs, active online scorers, and completed session discovery |
 | Server Job Store | Atomic job lifecycle transitions (`PENDING` → `RUNNING` → `SUCCEEDED`/`FAILED`/`TIMEOUT`/`CANCELED`), retry/reset, filtering, and deletion via `RiffDBJobStore(AbstractJobStore)` |
@@ -62,7 +64,7 @@ to `mlflow server` over REST are unaffected and support Python 3.10–3.13.
 
 The SQL store is the behavioral reference. RiffDB is not treated as SQL and
 the adapter does not emulate SQL transactions; it exposes equivalent MLflow
-semantics through 58 compiled RiffDB commands and 86 named RiffQL queries.
+semantics through 67 compiled RiffDB commands and 95 named RiffQL queries.
 
 ## Configuration
 

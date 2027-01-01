@@ -13,7 +13,7 @@ query ListServerJobs(
         jobs: jobs {
             job_id creation_time_ms job_name params_json timeout_json
             status_code result_text retry_count last_update_time_ms
-            status_details_json
+            status_details_json lease_expires_at_ms creator executor_backend
         }
     }
     outcomes Found | IntegrityFailure

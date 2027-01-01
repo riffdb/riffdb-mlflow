@@ -8,7 +8,7 @@ this repository, never in RiffDB.
 
 ## Authoritative inputs
 
-- MLflow `v3.15.1`, especially `mlflow.store.tracking.AbstractStore` and the
+- MLflow `v3.19.0`, especially `mlflow.store.tracking.AbstractStore` and the
   upstream SQL tracking-store tests.
 - This repository's `DESIGN.md` and `PLAN.md`.
 - The accepted RiffDB specification and ADRs at the revision recorded in the

@@ -1,0 +1,2736 @@
+contract RiffDBMLflow version 1 {
+  enum LifecycleStage { Active, Deleted }
+  enum RunStatus { Running, Scheduled, Finished, Failed, Killed }
+  enum RunDataKind { Metric, LatestMetric, Param, Tag }
+  enum ExperimentOrder {
+    NameAscIdAsc,
+    NameAscIdDesc,
+    NameDescIdAsc,
+    NameDescIdDesc,
+    CreationAscIdAsc,
+    CreationAscIdDesc,
+    CreationDescIdAsc,
+    CreationDescIdDesc,
+    UpdateAscIdAsc,
+    UpdateAscIdDesc,
+    UpdateDescIdAsc,
+    UpdateDescIdDesc,
+    IdAsc,
+    IdDesc
+  }
+  enum RunOrder {
+    MetricAsc,
+    MetricDesc,
+    StartTimeDesc,
+    StartTimeAsc
+  }
+
+  entity Experiment {
+    key (scope: string<32>, experiment_id: u64)
+    field name: string<500>
+    field name_digest: bytes<32>
+    field artifact_location: optional<string<8000>>
+    field lifecycle_stage: LifecycleStage
+    field creation_time: timestamp
+    field last_update_time: timestamp
+    field packed_tags: bytes<900000>
+    field is_gateway: bool
+    field revision: u64
+    unique by_name (scope, name)
+    index by_id (scope, experiment_id)
+    index by_name_digest (scope, name_digest, experiment_id)
+    index by_lifecycle_update (scope, lifecycle_stage, last_update_time, experiment_id)
+    index by_update (scope, last_update_time, experiment_id)
+    index by_creation (scope, creation_time, experiment_id)
+    pattern_index by_name_binary_pattern(
+      name,
+      profile binary_utf8_v1,
+      operators (equals, starts_with, ends_with, contains, like, not_like),
+      max_source_bytes 500,
+      max_matched_bytes 500,
+      max_rows 16384,
+      max_total_matched_bytes 268435456,
+      max_grams_per_row 500,
+      max_distinct_grams 65535,
+      max_postings 1048576,
+      max_postings_bytes 67108864,
+      max_pattern_bytes 500,
+      max_pattern_atoms 500,
+      max_candidates 16384,
+      max_verification_bytes 268435456,
+      max_results 16383,
+      staleness_slo 60,
+      replay_age_seconds 86400,
+      replay_bytes 1073741824,
+      replay_backlog 100000,
+      retained_generations 8
+    )
+    pattern_index by_name_folded_pattern(
+      name,
+      profile unicode_fold_v1,
+      operators (equals, starts_with, ends_with, contains, like, ilike, not_like, not_ilike),
+      max_source_bytes 500,
+      max_matched_bytes 9000,
+      max_rows 16384,
+      max_total_matched_bytes 268435456,
+      max_grams_per_row 500,
+      max_distinct_grams 65535,
+      max_postings 1048576,
+      max_postings_bytes 67108864,
+      max_pattern_bytes 500,
+      max_pattern_atoms 500,
+      max_candidates 16384,
+      max_verification_bytes 268435456,
+      max_results 16383,
+      staleness_slo 60,
+      replay_age_seconds 86400,
+      replay_bytes 1073741824,
+      replay_backlog 100000,
+      retained_generations 8
+    )
+  }
+
+  entity ExperimentTag {
+    key (scope: string<32>, experiment_id: u64, tag_key: string<250>)
+    field value: string<5000>
+    field value_digest: bytes<32>
+    field value_hash: u64
+    index by_tag_key (scope, tag_key, experiment_id)
+    index by_tag_digest (scope, tag_key, value_digest, experiment_id)
+    index by_tag_hash (scope, tag_key, value_hash, experiment_id)
+    pattern_index by_value_binary_pattern(
+      value,
+      profile binary_utf8_v1,
+      operators (equals, starts_with, ends_with, contains, like, not_like),
+      max_source_bytes 5000,
+      max_matched_bytes 5000,
+      max_rows 16384,
+      max_total_matched_bytes 268435456,
+      max_grams_per_row 5000,
+      max_distinct_grams 65535,
+      max_postings 1048576,
+      max_postings_bytes 67108864,
+      max_pattern_bytes 5000,
+      max_pattern_atoms 5000,
+      max_candidates 16384,
+      max_verification_bytes 268435456,
+      max_results 16383,
+      staleness_slo 60,
+      replay_age_seconds 86400,
+      replay_bytes 1073741824,
+      replay_backlog 100000,
+      retained_generations 8
+    )
+    pattern_index by_value_folded_pattern(
+      value,
+      profile unicode_fold_v1,
+      operators (equals, starts_with, ends_with, contains, like, ilike, not_like, not_ilike),
+      max_source_bytes 5000,
+      max_matched_bytes 90000,
+      max_rows 16384,
+      max_total_matched_bytes 268435456,
+      max_grams_per_row 5000,
+      max_distinct_grams 65535,
+      max_postings 1048576,
+      max_postings_bytes 67108864,
+      max_pattern_bytes 5000,
+      max_pattern_atoms 5000,
+      max_candidates 16384,
+      max_verification_bytes 268435456,
+      max_results 16383,
+      staleness_slo 60,
+      replay_age_seconds 86400,
+      replay_bytes 1073741824,
+      replay_backlog 100000,
+      retained_generations 8
+    )
+    reference experiment (scope, experiment_id) -> Experiment(scope, experiment_id)
+    delete_policy no_inbound
+  }
+
+  entity Run {
+    key (experiment_id: u64, run_id: string<32>)
+    field user_id: string<256>
+    field status: RunStatus
+    field start_time: i64
+    field end_time: optional<i64>
+    field lifecycle_stage: LifecycleStage
+    field artifact_uri: string<8000>
+    field run_name: string<250>
+    field packed_tags: bytes<250000>
+    field packed_params: bytes<200000>
+    field packed_latest_metrics: bytes<150000>
+    field revision: u64
+    field initialized: bool
+    index by_id (experiment_id, run_id)
+    index by_start (experiment_id, start_time, run_id)
+    index by_lifecycle_start (experiment_id, lifecycle_stage, start_time, run_id)
+    index by_name (experiment_id, run_name, run_id)
+    index by_status (experiment_id, status, run_id)
+  }
+
+  entity RunDatum {
+    key (
+      experiment_id: u64,
+      run_id: string<32>,
+      kind: RunDataKind,
+      item_key: string<283>,
+      entry_id: string<64>
+    )
+    field logical_key: string<250>
+    field latest_item_key: string<283>
+    field sort_key: string<64>
+    field latest_sort_key: string<64>
+    field text_value: string<8000>
+    field value_digest: bytes<32>
+    field value_bits: u64
+    field value_identity: u64
+    field value_order: u64
+    field metric_timestamp: i64
+    field metric_step: i64
+    field is_nan: bool
+    field promote_latest: bool
+    index by_run_data (
+      experiment_id, kind, item_key, value_digest, sort_key, run_id, entry_id
+    ) cover(logical_key, value_bits, metric_timestamp, metric_step, is_nan)
+      text_key(sort_key, binary_utf8_v1)
+    reference run (experiment_id, run_id) -> Run(experiment_id, run_id)
+    delete_policy no_inbound
+  }
+
+  entity RunLineage {
+    key (experiment_id: u64, run_id: string<32>)
+    field packed_datasets: bytes<200000>
+    field packed_model_inputs: bytes<100000>
+    field packed_model_outputs: bytes<100000>
+    reference run (experiment_id, run_id) -> Run(experiment_id, run_id)
+    delete_policy no_inbound
+  }
+
+  entity Trace {
+    key (experiment_id: u64, trace_id: string<64>)
+    field request_time_ms: i64
+    field execution_duration_ms: i64
+    field state: string<32>
+    field status_code: string<32>
+    field trace_name: string<256>
+    field client_request_id: optional<string<128>>
+    field request_preview: optional<string<2000>>
+    field response_preview: optional<string<2000>>
+    field source_run_id: optional<string<32>>
+    field span_count: i64
+    field error_span_count: i64
+    field total_input_tokens: i64
+    field total_output_tokens: i64
+    field total_tokens: i64
+    field cache_read_input_tokens: i64
+    field cache_creation_input_tokens: i64
+    field total_cost_micros: i64
+    field session_id: optional<string<128>>
+    field packed_trace_metadata: bytes<16384>
+    field packed_tags: bytes<16384>
+    field packed_run_ids: bytes<16384>
+    field packed_prompt_versions: bytes<16384>
+    field requested_at: timestamp
+    field initialized: bool
+    index by_id (experiment_id, trace_id)
+    index by_request_time (experiment_id, request_time_ms, trace_id)
+    index by_state_time (experiment_id, state, request_time_ms, trace_id)
+    delete_policy no_inbound
+  }
+
+  entity TraceSpan {
+    key (experiment_id: u64, trace_id: string<64>, span_id: string<64>)
+    field parent_id: optional<string<64>>
+    field name: string<256>
+    field span_type: string<64>
+    field status: string<32>
+    field start_time_ns: i64
+    field end_time_ns: i64
+    field duration_ms: i64
+    field model_name: string<128>
+    field model_provider: string<64>
+    field input_tokens: i64
+    field output_tokens: i64
+    field total_tokens: i64
+    field input_cost_micros: i64
+    field output_cost_micros: i64
+    field total_cost_micros: i64
+    field started_at: timestamp
+    field packed_span_json: string<1048576>
+    index by_trace_start (experiment_id, trace_id, start_time_ns, span_id)
+    index by_exp_start (experiment_id, start_time_ns, trace_id, span_id)
+    delete_policy no_inbound
+  }
+
+  entity TraceAssessment {
+    key (experiment_id: u64, trace_id: string<64>, assessment_id: string<64>)
+    field name: string<250>
+    field assessment_type: string<32>
+    field value_text: string<2000>
+    field numeric_value_milli: optional<i64>
+    field created_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field span_id: optional<string<64>>
+    field packed_assessment_json: string<7000>
+    index by_trace_created (experiment_id, trace_id, created_timestamp_ms, assessment_id) cover (assessment_type, last_updated_timestamp_ms, packed_assessment_json)
+    index by_exp_created (experiment_id, created_timestamp_ms, trace_id, assessment_id)
+    delete_policy no_inbound
+  }
+
+  entity LoggedModelEntity {
+    key (experiment_id: u64, model_id: string<64>)
+    field name: string<500>
+    field artifact_location: string<8000>
+    field creation_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field status: string<32>
+    field lifecycle_stage: LifecycleStage
+    field status_message: optional<string<1000>>
+    field source_run_id: optional<string<32>>
+    field model_type: optional<string<250>>
+    field packed_tags: bytes<16384>
+    field packed_params: bytes<16384>
+    field packed_metrics: bytes<16384>
+    index by_creation (experiment_id, creation_timestamp_ms, model_id)
+    index by_status (experiment_id, status, creation_timestamp_ms, model_id)
+    delete_policy no_inbound
+  }
+
+  entity RegisteredModelEntity {
+    key (scope: string<32>, name: string<256>)
+    field creation_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field description: optional<string<5000>>
+    field packed_tags: bytes<65536>
+    field packed_aliases: bytes<16384>
+    field latest_version: u64
+    index by_name (scope, name)
+    index by_update (scope, last_updated_timestamp_ms, name)
+    delete_policy no_inbound
+  }
+
+  entity ModelVersionEntity {
+    key (scope: string<32>, name: string<256>, version_num: u64)
+    field creation_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field description: optional<string<5000>>
+    field user_id: optional<string<256>>
+    field current_stage: string<32>
+    field source_path: string<2000>
+    field storage_location: string<2000>
+    field run_id: optional<string<32>>
+    field run_link: optional<string<2000>>
+    field status: string<32>
+    field status_message: optional<string<500>>
+    field packed_tags: bytes<65536>
+    index by_model_version (scope, name, version_num)
+    index by_update (scope, last_updated_timestamp_ms, name, version_num)
+    delete_policy no_inbound
+  }
+
+  entity RegistryWebhookEntity {
+    key (scope: string<32>, webhook_id: string<64>)
+    field name: string<256>
+    field description: optional<string<1000>>
+    field url: string<2000>
+    field status: string<32>
+    field secret: optional<string<1000>>
+    field packed_events: bytes<4096>
+    field creation_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field deleted_timestamp_ms: optional<i64>
+    index by_creation (scope, creation_timestamp_ms, webhook_id)
+    delete_policy no_inbound
+  }
+
+  entity MCPServerEntity {
+    key (scope: string<32>, name: string<256>)
+    field display_name: optional<string<256>>
+    field description: optional<string<5000>>
+    field packed_icons: bytes<16384>
+    field packed_tags: bytes<16384>
+    field packed_aliases: bytes<16384>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    index by_name (scope, name)
+    index by_created (scope, created_at_ms, name)
+    index by_updated (scope, last_updated_at_ms, name)
+    delete_policy no_inbound
+  }
+
+  entity MCPServerVersionEntity {
+    key (scope: string<32>, name: string<256>, server_version: string<128>)
+    field version_major: i64
+    field version_minor: i64
+    field version_patch: i64
+    field version_prerelease_sort_key: string<256>
+    field server_json: string<65536>
+    field status: string<32>
+    field packed_tools: bytes<65536>
+    field packed_tags: bytes<16384>
+    field packed_connect_options: bytes<16384>
+    field source_url: optional<string<2000>>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    index by_server_created (scope, name, created_at_ms, server_version)
+    index by_all_created (scope, created_at_ms, name, server_version)
+    delete_policy no_inbound
+  }
+
+  entity MCPAccessEndpointEntity {
+    key (scope: string<32>, endpoint_id: string<64>)
+    field server_name: string<256>
+    field url: string<2000>
+    field transport_type: string<64>
+    field server_version: optional<string<128>>
+    field server_alias: optional<string<128>>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    index by_id (scope, endpoint_id)
+    index by_server_id (scope, server_name, endpoint_id)
+    delete_policy no_inbound
+  }
+
+  entity GatewaySecretEntity {
+    key (scope: string<32>, secret_id: string<64>)
+    field secret_name: string<256>
+    field encrypted_value: bytes<32768>
+    field wrapped_dek: bytes<4096>
+    field masked_value_json: string<4096>
+    field kek_version: i64
+    field provider: optional<string<128>>
+    field auth_config_json: optional<string<8192>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    index by_id (scope, secret_id)
+    delete_policy no_inbound
+  }
+
+  entity GatewayModelDefinitionEntity {
+    key (scope: string<32>, model_definition_id: string<64>)
+    field name: string<256>
+    field secret_id: optional<string<64>>
+    field provider: string<128>
+    field model_name: string<256>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    index by_id (scope, model_definition_id)
+    delete_policy no_inbound
+  }
+
+  entity GatewayEndpointEntity {
+    key (scope: string<32>, endpoint_id: string<64>)
+    field name: string<256>
+    field routing_strategy: optional<string<64>>
+    field fallback_config_json: optional<string<8192>>
+    field experiment_id: optional<u64>
+    field usage_tracking: bool
+    field exclude_content: bool
+    field packed_model_mappings: bytes<32768>
+    field packed_tags: bytes<16384>
+    field packed_bindings: bytes<16384>
+    field packed_guardrail_configs: bytes<16384>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    index by_id (scope, endpoint_id)
+    delete_policy no_inbound
+  }
+
+  entity GatewayBudgetPolicyEntity {
+    key (scope: string<32>, budget_policy_id: string<64>)
+    field budget_unit: string<64>
+    field budget_amount_json: string<128>
+    field duration_unit: string<64>
+    field duration_value: i64
+    field target_scope: string<64>
+    field target_value: optional<string<256>>
+    field budget_action: string<64>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    index by_id (scope, budget_policy_id)
+    delete_policy no_inbound
+  }
+
+  entity GatewayGuardrailEntity {
+    key (scope: string<32>, guardrail_id: string<64>)
+    field name: string<256>
+    field scorer_id: string<64>
+    field scorer_version: i64
+    field stage: string<64>
+    field action: string<64>
+    field action_endpoint_id: optional<string<64>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    index by_id (scope, guardrail_id)
+    delete_policy no_inbound
+  }
+
+  entity ScorerEntity {
+    key (scope: string<32>, scorer_id: string<64>)
+    field experiment_id: u64
+    field scorer_name: string<256>
+    field latest_version: i64
+    field packed_versions: bytes<65536>
+    field packed_online_config: bytes<8192>
+    index by_id (scope, scorer_id)
+    index by_experiment (scope, experiment_id, scorer_id)
+    delete_policy no_inbound
+  }
+
+  entity ServerJobEntity {
+    key (scope: string<32>, job_id: string<64>)
+    field creation_time_ms: i64
+    field job_name: string<256>
+    field params_json: string<16384>
+    field timeout_json: optional<string<128>>
+    field status_code: i64
+    field result_text: optional<string<32768>>
+    field retry_count: i64
+    field last_update_time_ms: i64
+    field status_details_json: optional<string<16384>>
+    field lease_expires_at_ms: optional<i64>
+    field creator: optional<string<256>>
+    field executor_backend: optional<string<128>>
+    index by_creation (scope, creation_time_ms, job_id)
+    delete_policy no_inbound
+  }
+
+  entity EvaluationDatasetEntity {
+    key (scope: string<32>, dataset_id: string<64>)
+    field name: string<256>
+    field digest: string<32>
+    field created_time_ms: i64
+    field last_update_time_ms: i64
+    field schema_json: optional<string<65536>>
+    field profile_json: optional<string<16384>>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field packed_tags: bytes<16384>
+    field packed_experiment_ids: bytes<16384>
+    field packed_records: bytes<1048576>
+    index by_id (scope, dataset_id)
+    delete_policy no_inbound
+  }
+
+  entity LabelSchemaEntity {
+    key (scope: string<32>, schema_id: string<64>)
+    field experiment_id: u64
+    field name: string<256>
+    field schema_type: string<32>
+    field instruction: optional<string<2000>>
+    field enable_comment: bool
+    field input_type: string<32>
+    field input_config_json: string<16384>
+    field created_by: optional<string<256>>
+    field created_time_ms: i64
+    field last_update_time_ms: i64
+    field is_default: bool
+    index by_id (scope, schema_id)
+    index by_experiment (scope, experiment_id, schema_id)
+    delete_policy no_inbound
+  }
+
+  entity ReviewQueueEntity {
+    key (scope: string<32>, queue_id: string<64>)
+    field experiment_id: u64
+    field name: string<256>
+    field name_key: string<256>
+    field queue_type: string<32>
+    field created_by: optional<string<256>>
+    field creation_time_ms: i64
+    field last_update_time_ms: i64
+    field packed_users: bytes<16384>
+    field packed_schema_ids: bytes<16384>
+    field packed_items: bytes<131072>
+    index by_id (scope, queue_id)
+    index by_experiment (scope, experiment_id, queue_id)
+    delete_policy no_inbound
+  }
+
+  entity IssueEntity {
+    key (scope: string<32>, issue_id: string<64>)
+    field experiment_id: u64
+    field name: string<256>
+    field description: string<10000>
+    field status: string<32>
+    field severity: optional<string<32>>
+    field root_causes_json: optional<string<16384>>
+    field source_run_id: optional<string<64>>
+    field categories_json: optional<string<16384>>
+    field created_timestamp_ms: i64
+    field last_updated_timestamp_ms: i64
+    field created_by: optional<string<256>>
+    field last_seen_timestamp_ms: optional<i64>
+    field last_updated_by: optional<string<256>>
+    field metadata_json: optional<string<65536>>
+    index by_id (scope, issue_id)
+    index by_experiment (scope, experiment_id, issue_id)
+    delete_policy no_inbound
+  }
+
+  entity SkillEntity {
+    key (scope: string<32>, organization: string<64>, name: string<128>)
+    field description: optional<string<5000>>
+    field packed_icons: bytes<16384>
+    field packed_tags: bytes<16384>
+    field packed_aliases: bytes<16384>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    index by_org_name (scope, organization, name)
+    delete_policy no_inbound
+  }
+
+  entity SkillVersionEntity {
+    key (scope: string<32>, organization: string<64>, name: string<128>, skill_version: i64)
+    field source_type: optional<string<32>>
+    field source_uri: optional<string<2048>>
+    field git_ref: optional<string<2048>>
+    field subpath: optional<string<2048>>
+    field digest: optional<string<64>>
+    field status: string<32>
+    field packed_tags: bytes<16384>
+    field created_by: optional<string<256>>
+    field last_updated_by: optional<string<256>>
+    field created_at_ms: i64
+    field last_updated_at_ms: i64
+    index by_skill_version (scope, organization, name, skill_version)
+    delete_policy no_inbound
+  }
+
+  event SpanObserved {
+    experiment_id: u64
+    span_type: string<64>
+    model_name: string<128>
+    status: string<32>
+    duration_ms: i64
+    input_tokens: i64
+    output_tokens: i64
+    total_tokens: i64
+    cost_micros: i64
+    observed_at: timestamp
+  }
+
+  projection SpanModelRollup {
+    source event SpanObserved
+    key (experiment_id, span_type, model_name, status, hour(observed_at))
+    measure span_count = count()
+    measure total_duration_ms = sum(duration_ms)
+    measure min_duration_ms = min(duration_ms)
+    measure max_duration_ms = max(duration_ms)
+    measure avg_duration_ms = mean(duration_ms)
+    measure sum_input_tokens = sum(input_tokens)
+    measure sum_output_tokens = sum(output_tokens)
+    measure sum_total_tokens = sum(total_tokens)
+    measure sum_cost_micros = sum(cost_micros)
+    frontier transactionally_ordered
+  }
+
+  columnar_projection TraceAnalytics {
+    source entity Trace
+    fields (
+      request_time_ms,
+      execution_duration_ms,
+      state,
+      status_code,
+      trace_name,
+      span_count,
+      error_span_count,
+      total_input_tokens,
+      total_output_tokens,
+      total_tokens,
+      cache_read_input_tokens,
+      cache_creation_input_tokens,
+      total_cost_micros,
+      session_id,
+      requested_at
+    )
+  }
+
+  columnar_projection SpanAnalytics {
+    source entity TraceSpan
+    fields (
+      name,
+      span_type,
+      status,
+      start_time_ns,
+      end_time_ns,
+      duration_ms,
+      model_name,
+      model_provider,
+      input_tokens,
+      output_tokens,
+      total_tokens,
+      input_cost_micros,
+      output_cost_micros,
+      total_cost_micros,
+      started_at
+    )
+  }
+
+  columnar_projection AssessmentAnalytics {
+    source entity TraceAssessment
+    fields (
+      name,
+      assessment_type,
+      value_text,
+      numeric_value_milli,
+      created_timestamp_ms
+    )
+  }
+
+  aggregate Experiments {
+    root Experiment
+    child ExperimentTag
+    partition_by scope
+    conflict_key (scope, experiment_id)
+  }
+
+  aggregate Runs {
+    root Run
+    child RunDatum
+    child RunLineage
+    partition_by experiment_id
+    conflict_key (experiment_id, run_id)
+  }
+
+  aggregate Traces {
+    root Trace
+    child TraceSpan
+    child TraceAssessment
+    partition_by experiment_id
+    conflict_key (experiment_id, trace_id)
+  }
+
+  aggregate LoggedModels {
+    root LoggedModelEntity
+    partition_by experiment_id
+    conflict_key (experiment_id, model_id)
+  }
+
+  aggregate RegisteredModels {
+    root RegisteredModelEntity
+    child ModelVersionEntity
+    partition_by scope
+    conflict_key (scope, name)
+  }
+
+  aggregate RegistryWebhooks {
+    root RegistryWebhookEntity
+    partition_by scope
+    conflict_key (scope, webhook_id)
+  }
+
+  aggregate MCPServers {
+    root MCPServerEntity
+    child MCPServerVersionEntity
+    partition_by scope
+    conflict_key (scope, name)
+  }
+
+  aggregate MCPAccessEndpoints {
+    root MCPAccessEndpointEntity
+    partition_by scope
+    conflict_key (scope, endpoint_id)
+  }
+
+  aggregate GatewaySecrets {
+    root GatewaySecretEntity
+    partition_by scope
+    conflict_key (scope, secret_id)
+  }
+
+  aggregate GatewayModelDefinitions {
+    root GatewayModelDefinitionEntity
+    partition_by scope
+    conflict_key (scope, model_definition_id)
+  }
+
+  aggregate GatewayEndpoints {
+    root GatewayEndpointEntity
+    partition_by scope
+    conflict_key (scope, endpoint_id)
+  }
+
+  aggregate GatewayBudgetPolicies {
+    root GatewayBudgetPolicyEntity
+    partition_by scope
+    conflict_key (scope, budget_policy_id)
+  }
+
+  aggregate GatewayGuardrails {
+    root GatewayGuardrailEntity
+    partition_by scope
+    conflict_key (scope, guardrail_id)
+  }
+
+  aggregate Scorers {
+    root ScorerEntity
+    partition_by scope
+    conflict_key (scope, scorer_id)
+  }
+
+  aggregate ServerJobs {
+    root ServerJobEntity
+    partition_by scope
+    conflict_key (scope, job_id)
+  }
+
+  aggregate EvaluationDatasets {
+    root EvaluationDatasetEntity
+    partition_by scope
+    conflict_key (scope, dataset_id)
+  }
+
+  aggregate LabelSchemas {
+    root LabelSchemaEntity
+    partition_by scope
+    conflict_key (scope, schema_id)
+  }
+
+  aggregate ReviewQueues {
+    root ReviewQueueEntity
+    partition_by scope
+    conflict_key (scope, queue_id)
+  }
+
+  aggregate Issues {
+    root IssueEntity
+    partition_by scope
+    conflict_key (scope, issue_id)
+  }
+
+  aggregate SkillRegistry {
+    root SkillEntity
+    child SkillVersionEntity
+    partition_by scope
+    conflict_key (scope, organization, name)
+  }
+
+  command CreateExperiment {
+    input request_id: string<128>
+    input experiment_id: u64
+    input name: string<500>
+    input name_digest: bytes<32>
+    input artifact_location: optional<string<8000>>
+    input packed_tags: bytes<900000>
+    input is_gateway: bool
+    service now: transaction_time
+    idempotency_key request_id
+    create Experiment("global", experiment_id) as experiment else ExperimentExists {}
+    set experiment.name = name
+    set experiment.name_digest = name_digest
+    set experiment.artifact_location = artifact_location
+    set experiment.lifecycle_stage = LifecycleStage.Active
+    set experiment.creation_time = now
+    set experiment.last_update_time = now
+    set experiment.packed_tags = packed_tags
+    set experiment.is_gateway = is_gateway
+    set experiment.revision = 0
+    return ExperimentCreated { experiment: experiment }
+  }
+
+  bulk command CreateExperimentWithTags {
+    input request_id: string<128>
+    input experiment_id: u64
+    input name: string<500>
+    input name_digest: bytes<32>
+    input artifact_location: optional<string<8000>>
+    input packed_tags: bytes<900000>
+    input is_gateway: bool
+    input tags: list<ExperimentTag, 1..128> aggregate_bytes <= 900000
+    service now: transaction_time
+    idempotency_key request_id
+    create Experiment("global", experiment_id) as experiment else ExperimentExists {}
+    for candidate in tags {
+      create ExperimentTag("global", experiment_id, candidate.tag_key) as tag
+        else ExperimentTagExists {}
+      set tag.value = candidate.value
+      set tag.value_digest = candidate.value_digest
+      set tag.value_hash = candidate.value_hash
+    }
+    set experiment.name = name
+    set experiment.name_digest = name_digest
+    set experiment.artifact_location = artifact_location
+    set experiment.lifecycle_stage = LifecycleStage.Active
+    set experiment.creation_time = now
+    set experiment.last_update_time = now
+    set experiment.packed_tags = packed_tags
+    set experiment.is_gateway = is_gateway
+    set experiment.revision = 0
+    return ExperimentCreated { experiment: experiment }
+  }
+
+  command RenameExperiment {
+    input request_id: string<128>
+    input experiment_id: u64
+    input name: string<500>
+    input name_digest: bytes<32>
+    service now: transaction_time
+    idempotency_key request_id
+    mutate Experiment("global", experiment_id) as experiment else ExperimentMissing {}
+    overwrite experiment.name = name
+    overwrite experiment.name_digest = name_digest
+    overwrite experiment.last_update_time = now
+    set experiment.revision = experiment.revision + 1
+    return ExperimentRenamed { experiment: experiment }
+  }
+
+  command DeleteExperiment {
+    input request_id: string<128>
+    input experiment_id: u64
+    service now: transaction_time
+    idempotency_key request_id
+    mutate Experiment("global", experiment_id) as experiment else ExperimentMissing {}
+    overwrite experiment.lifecycle_stage = LifecycleStage.Deleted
+    overwrite experiment.last_update_time = now
+    set experiment.revision = experiment.revision + 1
+    return ExperimentDeleted { experiment: experiment }
+  }
+
+  command RestoreExperiment {
+    input request_id: string<128>
+    input experiment_id: u64
+    service now: transaction_time
+    idempotency_key request_id
+    mutate Experiment("global", experiment_id) as experiment else ExperimentMissing {}
+    overwrite experiment.lifecycle_stage = LifecycleStage.Active
+    overwrite experiment.last_update_time = now
+    set experiment.revision = experiment.revision + 1
+    return ExperimentRestored { experiment: experiment }
+  }
+
+  command SetExperimentTag {
+    input request_id: string<128>
+    input experiment_id: u64
+    input tag_key: string<250>
+    input value: string<5000>
+    input value_digest: bytes<32>
+    input value_hash: u64
+    input packed_tags: bytes<900000>
+    input is_gateway: bool
+    input expected_revision: u64
+    service now: transaction_time
+    idempotency_key request_id
+    mutate Experiment("global", experiment_id) as experiment else ExperimentMissing {}
+    init_or_mutate ExperimentTag("global", experiment_id, tag_key) as tag initialize {
+      value: value,
+      value_digest: value_digest,
+      value_hash: value_hash,
+    }
+    require current_revision: experiment.revision == expected_revision else ExperimentStale {}
+    require active: experiment.lifecycle_stage == LifecycleStage.Active else ExperimentInactive {}
+    set tag.value = value
+    set tag.value_digest = value_digest
+    set tag.value_hash = value_hash
+    set experiment.packed_tags = packed_tags
+    set experiment.is_gateway = is_gateway
+    set experiment.last_update_time = now
+    set experiment.revision = experiment.revision + 1
+    return ExperimentTagSet { experiment: experiment }
+  }
+
+  command DeleteExperimentTag {
+    input request_id: string<128>
+    input experiment_id: u64
+    input tag_key: string<250>
+    input packed_tags: bytes<900000>
+    input is_gateway: bool
+    input expected_revision: u64
+    service now: transaction_time
+    idempotency_key request_id
+    mutate Experiment("global", experiment_id) as experiment else ExperimentMissing {}
+    delete ExperimentTag("global", experiment_id, tag_key) as tag else ExperimentTagMissing {}
+    require current_revision: experiment.revision == expected_revision else ExperimentStale {}
+    require active: experiment.lifecycle_stage == LifecycleStage.Active else ExperimentInactive {}
+    set experiment.packed_tags = packed_tags
+    set experiment.is_gateway = is_gateway
+    set experiment.last_update_time = now
+    set experiment.revision = experiment.revision + 1
+    return ExperimentTagDeleted { experiment: experiment }
+  }
+
+  command CreateRun {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    input user_id: string<256>
+    input start_time: i64
+    input artifact_uri: string<8000>
+    input run_name: string<250>
+    input packed_tags: bytes<250000>
+    input packed_params: bytes<200000>
+    input packed_latest_metrics: bytes<150000>
+    idempotency_key request_id
+    create Run(experiment_id, run_id) as run else RunExists {}
+    set run.user_id = user_id
+    set run.status = RunStatus.Running
+    set run.start_time = start_time
+    set run.end_time = null
+    set run.lifecycle_stage = LifecycleStage.Active
+    set run.artifact_uri = artifact_uri
+    set run.run_name = run_name
+    set run.packed_tags = packed_tags
+    set run.packed_params = packed_params
+    set run.packed_latest_metrics = packed_latest_metrics
+    set run.revision = 0
+    set run.initialized = true
+    return RunCreated { run: run }
+  }
+
+  bulk command CreateRunWithTags {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    input user_id: string<256>
+    input start_time: i64
+    input artifact_uri: string<8000>
+    input run_name: string<250>
+    input packed_tags: bytes<250000>
+    input packed_params: bytes<200000>
+    input packed_latest_metrics: bytes<150000>
+    input tags: list<RunDatum, 1..100> aggregate_bytes <= 900000
+    idempotency_key request_id
+    create Run(experiment_id, run_id) as run else RunExists {}
+    for candidate in tags {
+      create RunDatum(
+        experiment_id,
+        run_id,
+        RunDataKind.Tag,
+        candidate.item_key,
+        ""
+      ) as tag else RunTagExists {}
+      set tag.logical_key = candidate.logical_key
+      set tag.latest_item_key = candidate.latest_item_key
+      set tag.sort_key = candidate.sort_key
+      set tag.latest_sort_key = candidate.latest_sort_key
+      set tag.text_value = candidate.text_value
+      set tag.value_digest = candidate.value_digest
+      set tag.value_bits = 0
+      set tag.value_identity = 0
+      set tag.value_order = 0
+      set tag.metric_timestamp = 0
+      set tag.metric_step = 0
+      set tag.is_nan = false
+      set tag.promote_latest = false
+    }
+    set run.user_id = user_id
+    set run.status = RunStatus.Running
+    set run.start_time = start_time
+    set run.end_time = null
+    set run.lifecycle_stage = LifecycleStage.Active
+    set run.artifact_uri = artifact_uri
+    set run.run_name = run_name
+    set run.packed_tags = packed_tags
+    set run.packed_params = packed_params
+    set run.packed_latest_metrics = packed_latest_metrics
+    set run.revision = 0
+    set run.initialized = true
+    return RunCreated { run: run }
+  }
+
+  command UpdateRunInfo {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    input status: RunStatus
+    input end_time: optional<i64>
+    input run_name: string<250>
+    input run_name_tag_value: string<8000>
+    input run_name_digest: bytes<32>
+    input packed_tags: bytes<250000>
+    input expected_revision: u64
+    idempotency_key request_id
+    mutate Run(experiment_id, run_id) as run else RunMissing {}
+    init_or_mutate RunDatum(
+      experiment_id,
+      run_id,
+      RunDataKind.Tag,
+      "mlflow.runName",
+      ""
+    ) as run_name_tag initialize {
+      logical_key: "mlflow.runName",
+      latest_item_key: "mlflow.runName",
+      sort_key: "",
+      latest_sort_key: "",
+      text_value: run_name_tag_value,
+      value_digest: run_name_digest,
+      value_bits: 0,
+      value_identity: 0,
+      value_order: 0,
+      metric_timestamp: 0,
+      metric_step: 0,
+      is_nan: false,
+      promote_latest: false,
+    }
+    require current_revision: run.revision == expected_revision else RunStale {}
+    require active: run.lifecycle_stage == LifecycleStage.Active else RunInactive {}
+    set run_name_tag.text_value = run_name_tag_value
+    set run_name_tag.value_digest = run_name_digest
+    set run.status = status
+    set run.end_time = end_time
+    set run.run_name = run_name
+    set run.packed_tags = packed_tags
+    set run.revision = run.revision + 1
+    return RunUpdated { run: run }
+  }
+
+  bulk command LogBatch {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    input expected_revision: u64
+    input packed_tags: bytes<250000>
+    input packed_params: bytes<200000>
+    input packed_latest_metrics: bytes<150000>
+    input items: list<RunDatum, 1..1000> aggregate_bytes <= 300000
+    idempotency_key request_id
+    observe_or_initialize Run(experiment_id, run_id) as run initialize {
+      user_id: "",
+      status: RunStatus.Running,
+      start_time: 0,
+      end_time: null,
+      lifecycle_stage: LifecycleStage.Deleted,
+      artifact_uri: "",
+      run_name: "",
+      packed_tags: packed_tags,
+      packed_params: packed_params,
+      packed_latest_metrics: packed_latest_metrics,
+      revision: 0,
+      initialized: false,
+    }
+    decide run {
+      when run.initialized == false => reject RunMissing {}
+      when run.revision != expected_revision => reject RunStale {}
+      when run.lifecycle_stage != LifecycleStage.Active => reject RunInactive {}
+      else => apply {
+        overwrite run.packed_tags = packed_tags
+        overwrite run.packed_params = packed_params
+        overwrite run.packed_latest_metrics = packed_latest_metrics
+        set run.revision = run.revision + 1
+        overwrite run.initialized = true
+      }
+    }
+    for candidate in items {
+      observe_or_initialize RunDatum(
+        experiment_id,
+        run_id,
+        candidate.kind,
+        candidate.item_key,
+        candidate.entry_id
+      ) as stored initialize {
+        logical_key: candidate.logical_key,
+        latest_item_key: candidate.latest_item_key,
+        sort_key: candidate.sort_key,
+        latest_sort_key: candidate.latest_sort_key,
+        text_value: candidate.text_value,
+        value_digest: candidate.value_digest,
+        value_bits: candidate.value_bits,
+        value_identity: candidate.value_identity,
+        value_order: candidate.value_order,
+        metric_timestamp: candidate.metric_timestamp,
+        metric_step: candidate.metric_step,
+        is_nan: candidate.is_nan,
+        promote_latest: candidate.promote_latest,
+      }
+      decide stored {
+        when candidate.kind == RunDataKind.Param
+          && stored.text_value != candidate.text_value
+          => reject ParamConflict { param_key: candidate.logical_key }
+        when candidate.kind == RunDataKind.Metric
+          && candidate.promote_latest == true
+          => apply {
+            init_or_mutate RunDatum(
+              experiment_id,
+              run_id,
+              RunDataKind.LatestMetric,
+              candidate.latest_item_key,
+              ""
+            ) as latest initialize {
+              logical_key: candidate.logical_key,
+              latest_item_key: candidate.latest_item_key,
+              sort_key: candidate.latest_sort_key,
+              latest_sort_key: candidate.latest_sort_key,
+              text_value: candidate.text_value,
+              value_digest: candidate.value_digest,
+              value_bits: candidate.value_bits,
+              value_identity: candidate.value_identity,
+              value_order: candidate.value_order,
+              metric_timestamp: candidate.metric_timestamp,
+              metric_step: candidate.metric_step,
+              is_nan: candidate.is_nan,
+              promote_latest: false,
+            }
+            overwrite stored.text_value = candidate.text_value
+            overwrite stored.logical_key = candidate.logical_key
+            overwrite stored.latest_item_key = candidate.latest_item_key
+            overwrite stored.sort_key = candidate.sort_key
+            overwrite stored.latest_sort_key = candidate.latest_sort_key
+            overwrite stored.value_digest = candidate.value_digest
+            overwrite stored.value_bits = candidate.value_bits
+            overwrite stored.value_identity = candidate.value_identity
+            overwrite stored.value_order = candidate.value_order
+            overwrite stored.metric_timestamp = candidate.metric_timestamp
+            overwrite stored.metric_step = candidate.metric_step
+            overwrite stored.is_nan = candidate.is_nan
+            overwrite stored.promote_latest = false
+            overwrite latest.text_value = candidate.text_value
+            overwrite latest.logical_key = candidate.logical_key
+            overwrite latest.latest_item_key = candidate.latest_item_key
+            overwrite latest.sort_key = candidate.latest_sort_key
+            overwrite latest.latest_sort_key = candidate.latest_sort_key
+            overwrite latest.value_digest = candidate.value_digest
+            overwrite latest.value_bits = candidate.value_bits
+            overwrite latest.value_identity = candidate.value_identity
+            overwrite latest.value_order = candidate.value_order
+            overwrite latest.metric_timestamp = candidate.metric_timestamp
+            overwrite latest.metric_step = candidate.metric_step
+            overwrite latest.is_nan = candidate.is_nan
+            overwrite latest.promote_latest = false
+        }
+        else => apply {
+          overwrite stored.logical_key = candidate.logical_key
+          overwrite stored.latest_item_key = candidate.latest_item_key
+          overwrite stored.sort_key = candidate.sort_key
+          overwrite stored.latest_sort_key = candidate.latest_sort_key
+          overwrite stored.text_value = candidate.text_value
+          overwrite stored.value_digest = candidate.value_digest
+          overwrite stored.value_bits = candidate.value_bits
+          overwrite stored.value_identity = candidate.value_identity
+          overwrite stored.value_order = candidate.value_order
+          overwrite stored.metric_timestamp = candidate.metric_timestamp
+          overwrite stored.metric_step = candidate.metric_step
+          overwrite stored.is_nan = candidate.is_nan
+          overwrite stored.promote_latest = false
+        }
+      }
+    }
+    return BatchLogged { run: run }
+  }
+
+  command ValidateRunActive {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    idempotency_key request_id
+    read Run(experiment_id, run_id) as run else RunMissing {}
+    require active: run.lifecycle_stage == LifecycleStage.Active else RunInactive {}
+    return RunActive {}
+  }
+
+  command DeleteRun {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    idempotency_key request_id
+    mutate Run(experiment_id, run_id) as run else RunMissing {}
+    overwrite run.lifecycle_stage = LifecycleStage.Deleted
+    set run.revision = run.revision + 1
+    return RunDeleted { run: run }
+  }
+
+  command RestoreRun {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    idempotency_key request_id
+    mutate Run(experiment_id, run_id) as run else RunMissing {}
+    overwrite run.lifecycle_stage = LifecycleStage.Active
+    set run.revision = run.revision + 1
+    return RunRestored { run: run }
+  }
+
+  command UpsertRunLineage {
+    input request_id: string<128>
+    input experiment_id: u64
+    input run_id: string<32>
+    input packed_datasets: bytes<200000>
+    input packed_model_inputs: bytes<100000>
+    input packed_model_outputs: bytes<100000>
+    idempotency_key request_id
+    read Run(experiment_id, run_id) as run else RunMissing {}
+    init_or_mutate RunLineage(experiment_id, run_id) as lineage initialize {
+      packed_datasets: packed_datasets,
+      packed_model_inputs: packed_model_inputs,
+      packed_model_outputs: packed_model_outputs,
+    }
+    require active: run.lifecycle_stage == LifecycleStage.Active else RunInactive {}
+    overwrite lineage.packed_datasets = packed_datasets
+    overwrite lineage.packed_model_inputs = packed_model_inputs
+    overwrite lineage.packed_model_outputs = packed_model_outputs
+    return RunLineageUpserted { lineage: lineage }
+  }
+
+  command UpsertTrace {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    input request_time_ms: i64
+    input execution_duration_ms: i64
+    input state: string<32>
+    input status_code: string<32>
+    input trace_name: string<256>
+    input client_request_id: optional<string<128>>
+    input request_preview: optional<string<2000>>
+    input response_preview: optional<string<2000>>
+    input source_run_id: optional<string<32>>
+    input span_count: i64
+    input error_span_count: i64
+    input total_input_tokens: i64
+    input total_output_tokens: i64
+    input total_tokens: i64
+    input cache_read_input_tokens: i64
+    input cache_creation_input_tokens: i64
+    input total_cost_micros: i64
+    input session_id: optional<string<128>>
+    input packed_trace_metadata: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_run_ids: bytes<16384>
+    input packed_prompt_versions: bytes<16384>
+    input requested_at: timestamp
+    input initialized: bool
+    idempotency_key request_id
+    init_or_mutate Trace(experiment_id, trace_id) as trace initialize {
+      request_time_ms: request_time_ms,
+      execution_duration_ms: execution_duration_ms,
+      state: state,
+      status_code: status_code,
+      trace_name: trace_name,
+      client_request_id: client_request_id,
+      request_preview: request_preview,
+      response_preview: response_preview,
+      source_run_id: source_run_id,
+      span_count: span_count,
+      error_span_count: error_span_count,
+      total_input_tokens: total_input_tokens,
+      total_output_tokens: total_output_tokens,
+      total_tokens: total_tokens,
+      cache_read_input_tokens: cache_read_input_tokens,
+      cache_creation_input_tokens: cache_creation_input_tokens,
+      total_cost_micros: total_cost_micros,
+      session_id: session_id,
+      packed_trace_metadata: packed_trace_metadata,
+      packed_tags: packed_tags,
+      packed_run_ids: packed_run_ids,
+      packed_prompt_versions: packed_prompt_versions,
+      requested_at: requested_at,
+      initialized: initialized,
+    }
+    overwrite trace.request_time_ms = request_time_ms
+    overwrite trace.execution_duration_ms = execution_duration_ms
+    overwrite trace.state = state
+    overwrite trace.status_code = status_code
+    overwrite trace.trace_name = trace_name
+    overwrite trace.client_request_id = client_request_id
+    overwrite trace.request_preview = request_preview
+    overwrite trace.response_preview = response_preview
+    overwrite trace.source_run_id = source_run_id
+    overwrite trace.span_count = span_count
+    overwrite trace.error_span_count = error_span_count
+    overwrite trace.total_input_tokens = total_input_tokens
+    overwrite trace.total_output_tokens = total_output_tokens
+    overwrite trace.total_tokens = total_tokens
+    overwrite trace.cache_read_input_tokens = cache_read_input_tokens
+    overwrite trace.cache_creation_input_tokens = cache_creation_input_tokens
+    overwrite trace.total_cost_micros = total_cost_micros
+    overwrite trace.session_id = session_id
+    overwrite trace.packed_trace_metadata = packed_trace_metadata
+    overwrite trace.packed_tags = packed_tags
+    overwrite trace.packed_run_ids = packed_run_ids
+    overwrite trace.packed_prompt_versions = packed_prompt_versions
+    overwrite trace.requested_at = requested_at
+    overwrite trace.initialized = initialized
+    return TraceUpserted { trace: trace }
+  }
+
+  bulk command IngestTraceSpans {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    input request_time_ms: i64
+    input execution_duration_ms: i64
+    input state: string<32>
+    input status_code: string<32>
+    input trace_name: string<256>
+    input client_request_id: optional<string<128>>
+    input request_preview: optional<string<2000>>
+    input response_preview: optional<string<2000>>
+    input source_run_id: optional<string<32>>
+    input span_count: i64
+    input error_span_count: i64
+    input total_input_tokens: i64
+    input total_output_tokens: i64
+    input total_tokens: i64
+    input cache_read_input_tokens: i64
+    input cache_creation_input_tokens: i64
+    input total_cost_micros: i64
+    input session_id: optional<string<128>>
+    input packed_trace_metadata: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_run_ids: bytes<16384>
+    input packed_prompt_versions: bytes<16384>
+    input requested_at: timestamp
+    input initialized: bool
+    input spans: list<TraceSpan, 1..64> aggregate_bytes <= 1048576
+    idempotency_key request_id
+    init_or_mutate Trace(experiment_id, trace_id) as trace initialize {
+      request_time_ms: request_time_ms,
+      execution_duration_ms: execution_duration_ms,
+      state: state,
+      status_code: status_code,
+      trace_name: trace_name,
+      client_request_id: client_request_id,
+      request_preview: request_preview,
+      response_preview: response_preview,
+      source_run_id: source_run_id,
+      span_count: span_count,
+      error_span_count: error_span_count,
+      total_input_tokens: total_input_tokens,
+      total_output_tokens: total_output_tokens,
+      total_tokens: total_tokens,
+      cache_read_input_tokens: cache_read_input_tokens,
+      cache_creation_input_tokens: cache_creation_input_tokens,
+      total_cost_micros: total_cost_micros,
+      session_id: session_id,
+      packed_trace_metadata: packed_trace_metadata,
+      packed_tags: packed_tags,
+      packed_run_ids: packed_run_ids,
+      packed_prompt_versions: packed_prompt_versions,
+      requested_at: requested_at,
+      initialized: initialized,
+    }
+    for item in spans {
+      init_or_mutate TraceSpan(experiment_id, trace_id, item.span_id) as span initialize {
+        parent_id: item.parent_id,
+        name: item.name,
+        span_type: item.span_type,
+        status: item.status,
+        start_time_ns: item.start_time_ns,
+        end_time_ns: item.end_time_ns,
+        duration_ms: item.duration_ms,
+        model_name: item.model_name,
+        model_provider: item.model_provider,
+        input_tokens: item.input_tokens,
+        output_tokens: item.output_tokens,
+        total_tokens: item.total_tokens,
+        input_cost_micros: item.input_cost_micros,
+        output_cost_micros: item.output_cost_micros,
+        total_cost_micros: item.total_cost_micros,
+        started_at: item.started_at,
+        packed_span_json: item.packed_span_json,
+      }
+      overwrite span.parent_id = item.parent_id
+      overwrite span.name = item.name
+      overwrite span.span_type = item.span_type
+      overwrite span.status = item.status
+      overwrite span.start_time_ns = item.start_time_ns
+      overwrite span.end_time_ns = item.end_time_ns
+      overwrite span.duration_ms = item.duration_ms
+      overwrite span.model_name = item.model_name
+      overwrite span.model_provider = item.model_provider
+      overwrite span.input_tokens = item.input_tokens
+      overwrite span.output_tokens = item.output_tokens
+      overwrite span.total_tokens = item.total_tokens
+      overwrite span.input_cost_micros = item.input_cost_micros
+      overwrite span.output_cost_micros = item.output_cost_micros
+      overwrite span.total_cost_micros = item.total_cost_micros
+      overwrite span.started_at = item.started_at
+      overwrite span.packed_span_json = item.packed_span_json
+      emit SpanObserved {
+        experiment_id: experiment_id,
+        span_type: item.span_type,
+        model_name: item.model_name,
+        status: item.status,
+        duration_ms: item.duration_ms,
+        input_tokens: item.input_tokens,
+        output_tokens: item.output_tokens,
+        total_tokens: item.total_tokens,
+        cost_micros: item.total_cost_micros,
+        observed_at: item.started_at,
+      }
+    }
+    overwrite trace.request_time_ms = request_time_ms
+    overwrite trace.execution_duration_ms = execution_duration_ms
+    overwrite trace.state = state
+    overwrite trace.status_code = status_code
+    overwrite trace.trace_name = trace_name
+    overwrite trace.client_request_id = client_request_id
+    overwrite trace.request_preview = request_preview
+    overwrite trace.response_preview = response_preview
+    overwrite trace.source_run_id = source_run_id
+    overwrite trace.span_count = span_count
+    overwrite trace.error_span_count = error_span_count
+    overwrite trace.total_input_tokens = total_input_tokens
+    overwrite trace.total_output_tokens = total_output_tokens
+    overwrite trace.total_tokens = total_tokens
+    overwrite trace.cache_read_input_tokens = cache_read_input_tokens
+    overwrite trace.cache_creation_input_tokens = cache_creation_input_tokens
+    overwrite trace.total_cost_micros = total_cost_micros
+    overwrite trace.session_id = session_id
+    overwrite trace.packed_trace_metadata = packed_trace_metadata
+    overwrite trace.packed_tags = packed_tags
+    overwrite trace.packed_run_ids = packed_run_ids
+    overwrite trace.packed_prompt_versions = packed_prompt_versions
+    overwrite trace.requested_at = requested_at
+    overwrite trace.initialized = initialized
+    return TraceSpansIngested { trace: trace }
+  }
+
+  command DeleteTrace {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    idempotency_key request_id
+    delete Trace(experiment_id, trace_id) as trace else TraceMissing {}
+    return TraceDeleted { trace: trace }
+  }
+
+  command DeleteTraceSpan {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    input span_id: string<64>
+    idempotency_key request_id
+    delete TraceSpan(experiment_id, trace_id, span_id) as span else TraceSpanMissing {}
+    return TraceSpanDeleted { span: span }
+  }
+
+  command UpsertTraceAssessment {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    input assessment_id: string<64>
+    input name: string<250>
+    input assessment_type: string<32>
+    input value_text: string<2000>
+    input numeric_value_milli: optional<i64>
+    input created_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input span_id: optional<string<64>>
+    input packed_assessment_json: string<7000>
+    idempotency_key request_id
+    read Trace(experiment_id, trace_id) as trace else TraceMissing {}
+    init_or_mutate TraceAssessment(experiment_id, trace_id, assessment_id) as assessment initialize {
+      name: name,
+      assessment_type: assessment_type,
+      value_text: value_text,
+      numeric_value_milli: numeric_value_milli,
+      created_timestamp_ms: created_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      span_id: span_id,
+      packed_assessment_json: packed_assessment_json,
+    }
+    overwrite assessment.name = name
+    overwrite assessment.assessment_type = assessment_type
+    overwrite assessment.value_text = value_text
+    overwrite assessment.numeric_value_milli = numeric_value_milli
+    overwrite assessment.created_timestamp_ms = created_timestamp_ms
+    overwrite assessment.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite assessment.span_id = span_id
+    overwrite assessment.packed_assessment_json = packed_assessment_json
+    return TraceAssessmentUpserted { assessment: assessment }
+  }
+
+  command DeleteTraceAssessment {
+    input request_id: string<128>
+    input experiment_id: u64
+    input trace_id: string<64>
+    input assessment_id: string<64>
+    idempotency_key request_id
+    delete TraceAssessment(experiment_id, trace_id, assessment_id) as assessment else TraceAssessmentMissing {}
+    return TraceAssessmentDeleted { assessment: assessment }
+  }
+
+  command UpsertLoggedModel {
+    input request_id: string<128>
+    input experiment_id: u64
+    input model_id: string<64>
+    input name: string<500>
+    input artifact_location: string<8000>
+    input creation_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input status: string<32>
+    input lifecycle_stage: LifecycleStage
+    input status_message: optional<string<1000>>
+    input source_run_id: optional<string<32>>
+    input model_type: optional<string<250>>
+    input packed_tags: bytes<16384>
+    input packed_params: bytes<16384>
+    input packed_metrics: bytes<16384>
+    idempotency_key request_id
+    init_or_mutate LoggedModelEntity(experiment_id, model_id) as model initialize {
+      name: name,
+      artifact_location: artifact_location,
+      creation_timestamp_ms: creation_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      status: status,
+      lifecycle_stage: lifecycle_stage,
+      status_message: status_message,
+      source_run_id: source_run_id,
+      model_type: model_type,
+      packed_tags: packed_tags,
+      packed_params: packed_params,
+      packed_metrics: packed_metrics,
+    }
+    overwrite model.name = name
+    overwrite model.artifact_location = artifact_location
+    overwrite model.creation_timestamp_ms = creation_timestamp_ms
+    overwrite model.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite model.status = status
+    overwrite model.lifecycle_stage = lifecycle_stage
+    overwrite model.status_message = status_message
+    overwrite model.source_run_id = source_run_id
+    overwrite model.model_type = model_type
+    overwrite model.packed_tags = packed_tags
+    overwrite model.packed_params = packed_params
+    overwrite model.packed_metrics = packed_metrics
+    return LoggedModelUpserted { model: model }
+  }
+
+  command DeleteLoggedModelEntity {
+    input request_id: string<128>
+    input experiment_id: u64
+    input model_id: string<64>
+    idempotency_key request_id
+    mutate LoggedModelEntity(experiment_id, model_id) as model else LoggedModelMissing {}
+    overwrite model.lifecycle_stage = LifecycleStage.Deleted
+    return LoggedModelDeleted { model: model }
+  }
+
+  command CreateRegisteredModelEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input creation_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input description: optional<string<5000>>
+    input packed_tags: bytes<65536>
+    input packed_aliases: bytes<16384>
+    input latest_version: u64
+    idempotency_key request_id
+    create RegisteredModelEntity("global", name) as model else RegisteredModelExists {}
+    set model.creation_timestamp_ms = creation_timestamp_ms
+    set model.last_updated_timestamp_ms = last_updated_timestamp_ms
+    set model.description = description
+    set model.packed_tags = packed_tags
+    set model.packed_aliases = packed_aliases
+    set model.latest_version = latest_version
+    return RegisteredModelCreated { model: model }
+  }
+
+  command UpsertRegisteredModelEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input creation_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input description: optional<string<5000>>
+    input packed_tags: bytes<65536>
+    input packed_aliases: bytes<16384>
+    input latest_version: u64
+    idempotency_key request_id
+    init_or_mutate RegisteredModelEntity("global", name) as model initialize {
+      creation_timestamp_ms: creation_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      description: description,
+      packed_tags: packed_tags,
+      packed_aliases: packed_aliases,
+      latest_version: latest_version,
+    }
+    overwrite model.creation_timestamp_ms = creation_timestamp_ms
+    overwrite model.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite model.description = description
+    overwrite model.packed_tags = packed_tags
+    overwrite model.packed_aliases = packed_aliases
+    overwrite model.latest_version = latest_version
+    return RegisteredModelUpserted { model: model }
+  }
+
+  command DeleteRegisteredModelEntity {
+    input request_id: string<128>
+    input name: string<256>
+    idempotency_key request_id
+    delete RegisteredModelEntity("global", name) as model else RegisteredModelMissing {}
+    return RegisteredModelDeleted { model: model }
+  }
+
+  command UpsertModelVersionEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input version_num: u64
+    input creation_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input description: optional<string<5000>>
+    input user_id: optional<string<256>>
+    input current_stage: string<32>
+    input source_path: string<2000>
+    input storage_location: string<2000>
+    input run_id: optional<string<32>>
+    input run_link: optional<string<2000>>
+    input status: string<32>
+    input status_message: optional<string<500>>
+    input packed_tags: bytes<65536>
+    idempotency_key request_id
+    init_or_mutate ModelVersionEntity("global", name, version_num) as mv initialize {
+      creation_timestamp_ms: creation_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      description: description,
+      user_id: user_id,
+      current_stage: current_stage,
+      source_path: source_path,
+      storage_location: storage_location,
+      run_id: run_id,
+      run_link: run_link,
+      status: status,
+      status_message: status_message,
+      packed_tags: packed_tags,
+    }
+    overwrite mv.creation_timestamp_ms = creation_timestamp_ms
+    overwrite mv.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite mv.description = description
+    overwrite mv.user_id = user_id
+    overwrite mv.current_stage = current_stage
+    overwrite mv.source_path = source_path
+    overwrite mv.storage_location = storage_location
+    overwrite mv.run_id = run_id
+    overwrite mv.run_link = run_link
+    overwrite mv.status = status
+    overwrite mv.status_message = status_message
+    overwrite mv.packed_tags = packed_tags
+    return ModelVersionUpserted { model_version: mv }
+  }
+
+  command DeleteModelVersionEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input version_num: u64
+    idempotency_key request_id
+    delete ModelVersionEntity("global", name, version_num) as mv else ModelVersionMissing {}
+    return ModelVersionDeleted { model_version: mv }
+  }
+
+  command UpsertRegistryWebhookEntity {
+    input request_id: string<128>
+    input webhook_id: string<64>
+    input name: string<256>
+    input description: optional<string<1000>>
+    input url: string<2000>
+    input status: string<32>
+    input secret: optional<string<1000>>
+    input packed_events: bytes<4096>
+    input creation_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input deleted_timestamp_ms: optional<i64>
+    idempotency_key request_id
+    init_or_mutate RegistryWebhookEntity("global", webhook_id) as webhook initialize {
+      name: name,
+      description: description,
+      url: url,
+      status: status,
+      secret: secret,
+      packed_events: packed_events,
+      creation_timestamp_ms: creation_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      deleted_timestamp_ms: deleted_timestamp_ms,
+    }
+    overwrite webhook.name = name
+    overwrite webhook.description = description
+    overwrite webhook.url = url
+    overwrite webhook.status = status
+    overwrite webhook.secret = secret
+    overwrite webhook.packed_events = packed_events
+    overwrite webhook.creation_timestamp_ms = creation_timestamp_ms
+    overwrite webhook.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite webhook.deleted_timestamp_ms = deleted_timestamp_ms
+    return RegistryWebhookUpserted { webhook: webhook }
+  }
+
+  command CreateMCPServerEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input display_name: optional<string<256>>
+    input description: optional<string<5000>>
+    input packed_icons: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_aliases: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    create MCPServerEntity("global", name) as server else MCPServerExists {}
+    set server.display_name = display_name
+    set server.description = description
+    set server.packed_icons = packed_icons
+    set server.packed_tags = packed_tags
+    set server.packed_aliases = packed_aliases
+    set server.created_by = created_by
+    set server.last_updated_by = last_updated_by
+    set server.created_at_ms = created_at_ms
+    set server.last_updated_at_ms = last_updated_at_ms
+    return MCPServerCreated { server: server }
+  }
+
+  command UpsertMCPServerEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input display_name: optional<string<256>>
+    input description: optional<string<5000>>
+    input packed_icons: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_aliases: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    init_or_mutate MCPServerEntity("global", name) as server initialize {
+      display_name: display_name,
+      description: description,
+      packed_icons: packed_icons,
+      packed_tags: packed_tags,
+      packed_aliases: packed_aliases,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+    }
+    overwrite server.display_name = display_name
+    overwrite server.description = description
+    overwrite server.packed_icons = packed_icons
+    overwrite server.packed_tags = packed_tags
+    overwrite server.packed_aliases = packed_aliases
+    overwrite server.created_by = created_by
+    overwrite server.last_updated_by = last_updated_by
+    overwrite server.created_at_ms = created_at_ms
+    overwrite server.last_updated_at_ms = last_updated_at_ms
+    return MCPServerUpserted { server: server }
+  }
+
+  command DeleteMCPServerEntity {
+    input request_id: string<128>
+    input name: string<256>
+    idempotency_key request_id
+    delete MCPServerEntity("global", name) as server else MCPServerMissing {}
+    return MCPServerDeleted { server: server }
+  }
+
+  command CreateMCPServerVersionEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input server_version: string<128>
+    input version_major: i64
+    input version_minor: i64
+    input version_patch: i64
+    input version_prerelease_sort_key: string<256>
+    input server_json: string<65536>
+    input status: string<32>
+    input packed_tools: bytes<65536>
+    input packed_tags: bytes<16384>
+    input packed_connect_options: bytes<16384>
+    input source_url: optional<string<2000>>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    create MCPServerVersionEntity("global", name, server_version) as sv else MCPServerVersionExists {}
+    set sv.version_major = version_major
+    set sv.version_minor = version_minor
+    set sv.version_patch = version_patch
+    set sv.version_prerelease_sort_key = version_prerelease_sort_key
+    set sv.server_json = server_json
+    set sv.status = status
+    set sv.packed_tools = packed_tools
+    set sv.packed_tags = packed_tags
+    set sv.packed_connect_options = packed_connect_options
+    set sv.source_url = source_url
+    set sv.created_by = created_by
+    set sv.last_updated_by = last_updated_by
+    set sv.created_at_ms = created_at_ms
+    set sv.last_updated_at_ms = last_updated_at_ms
+    return MCPServerVersionCreated { server_version: sv }
+  }
+
+  command UpsertMCPServerVersionEntity {
+    input request_id: string<128>
+    input name: string<256>
+    input server_version: string<128>
+    input version_major: i64
+    input version_minor: i64
+    input version_patch: i64
+    input version_prerelease_sort_key: string<256>
+    input server_json: string<65536>
+    input status: string<32>
+    input packed_tools: bytes<65536>
+    input packed_tags: bytes<16384>
+    input packed_connect_options: bytes<16384>
+    input source_url: optional<string<2000>>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    init_or_mutate MCPServerVersionEntity("global", name, server_version) as sv initialize {
+      version_major: version_major,
+      version_minor: version_minor,
+      version_patch: version_patch,
+      version_prerelease_sort_key: version_prerelease_sort_key,
+      server_json: server_json,
+      status: status,
+      packed_tools: packed_tools,
+      packed_tags: packed_tags,
+      packed_connect_options: packed_connect_options,
+      source_url: source_url,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+    }
+    overwrite sv.version_major = version_major
+    overwrite sv.version_minor = version_minor
+    overwrite sv.version_patch = version_patch
+    overwrite sv.version_prerelease_sort_key = version_prerelease_sort_key
+    overwrite sv.server_json = server_json
+    overwrite sv.status = status
+    overwrite sv.packed_tools = packed_tools
+    overwrite sv.packed_tags = packed_tags
+    overwrite sv.packed_connect_options = packed_connect_options
+    overwrite sv.source_url = source_url
+    overwrite sv.created_by = created_by
+    overwrite sv.last_updated_by = last_updated_by
+    overwrite sv.created_at_ms = created_at_ms
+    overwrite sv.last_updated_at_ms = last_updated_at_ms
+    return MCPServerVersionUpserted { server_version: sv }
+  }
+
+  command UpsertMCPAccessEndpointEntity {
+    input request_id: string<128>
+    input endpoint_id: string<64>
+    input server_name: string<256>
+    input url: string<2000>
+    input transport_type: string<64>
+    input server_version: optional<string<128>>
+    input server_alias: optional<string<128>>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    init_or_mutate MCPAccessEndpointEntity("global", endpoint_id) as endpoint initialize {
+      server_name: server_name,
+      url: url,
+      transport_type: transport_type,
+      server_version: server_version,
+      server_alias: server_alias,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+    }
+    overwrite endpoint.server_name = server_name
+    overwrite endpoint.url = url
+    overwrite endpoint.transport_type = transport_type
+    overwrite endpoint.server_version = server_version
+    overwrite endpoint.server_alias = server_alias
+    overwrite endpoint.created_by = created_by
+    overwrite endpoint.last_updated_by = last_updated_by
+    overwrite endpoint.created_at_ms = created_at_ms
+    overwrite endpoint.last_updated_at_ms = last_updated_at_ms
+    return MCPAccessEndpointUpserted { endpoint: endpoint }
+  }
+
+  command DeleteMCPAccessEndpointEntity {
+    input request_id: string<128>
+    input endpoint_id: string<64>
+    idempotency_key request_id
+    delete MCPAccessEndpointEntity("global", endpoint_id) as endpoint else MCPAccessEndpointMissing {}
+    return MCPAccessEndpointDeleted { endpoint: endpoint }
+  }
+
+  command UpsertGatewaySecretEntity {
+    input request_id: string<128>
+    input secret_id: string<64>
+    input secret_name: string<256>
+    input encrypted_value: bytes<32768>
+    input wrapped_dek: bytes<4096>
+    input masked_value_json: string<4096>
+    input kek_version: i64
+    input provider: optional<string<128>>
+    input auth_config_json: optional<string<8192>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    idempotency_key request_id
+    init_or_mutate GatewaySecretEntity("global", secret_id) as secret initialize {
+      secret_name: secret_name,
+      encrypted_value: encrypted_value,
+      wrapped_dek: wrapped_dek,
+      masked_value_json: masked_value_json,
+      kek_version: kek_version,
+      provider: provider,
+      auth_config_json: auth_config_json,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+    }
+    overwrite secret.secret_name = secret_name
+    overwrite secret.encrypted_value = encrypted_value
+    overwrite secret.wrapped_dek = wrapped_dek
+    overwrite secret.masked_value_json = masked_value_json
+    overwrite secret.kek_version = kek_version
+    overwrite secret.provider = provider
+    overwrite secret.auth_config_json = auth_config_json
+    overwrite secret.created_at_ms = created_at_ms
+    overwrite secret.last_updated_at_ms = last_updated_at_ms
+    overwrite secret.created_by = created_by
+    overwrite secret.last_updated_by = last_updated_by
+    return GatewaySecretUpserted { secret: secret }
+  }
+
+  command DeleteGatewaySecretEntity {
+    input request_id: string<128>
+    input secret_id: string<64>
+    idempotency_key request_id
+    delete GatewaySecretEntity("global", secret_id) as secret else GatewaySecretMissing {}
+    return GatewaySecretDeleted { secret: secret }
+  }
+
+  command UpsertGatewayModelDefinitionEntity {
+    input request_id: string<128>
+    input model_definition_id: string<64>
+    input name: string<256>
+    input secret_id: optional<string<64>>
+    input provider: string<128>
+    input model_name: string<256>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    idempotency_key request_id
+    init_or_mutate GatewayModelDefinitionEntity("global", model_definition_id) as model_def initialize {
+      name: name,
+      secret_id: secret_id,
+      provider: provider,
+      model_name: model_name,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+    }
+    overwrite model_def.name = name
+    overwrite model_def.secret_id = secret_id
+    overwrite model_def.provider = provider
+    overwrite model_def.model_name = model_name
+    overwrite model_def.created_at_ms = created_at_ms
+    overwrite model_def.last_updated_at_ms = last_updated_at_ms
+    overwrite model_def.created_by = created_by
+    overwrite model_def.last_updated_by = last_updated_by
+    return GatewayModelDefinitionUpserted { model_def: model_def }
+  }
+
+  command DeleteGatewayModelDefinitionEntity {
+    input request_id: string<128>
+    input model_definition_id: string<64>
+    idempotency_key request_id
+    delete GatewayModelDefinitionEntity("global", model_definition_id) as model_def else GatewayModelDefinitionMissing {}
+    return GatewayModelDefinitionDeleted { model_def: model_def }
+  }
+
+  command UpsertGatewayEndpointEntity {
+    input request_id: string<128>
+    input endpoint_id: string<64>
+    input name: string<256>
+    input routing_strategy: optional<string<64>>
+    input fallback_config_json: optional<string<8192>>
+    input experiment_id: optional<u64>
+    input usage_tracking: bool
+    input exclude_content: bool
+    input packed_model_mappings: bytes<32768>
+    input packed_tags: bytes<16384>
+    input packed_bindings: bytes<16384>
+    input packed_guardrail_configs: bytes<16384>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    idempotency_key request_id
+    init_or_mutate GatewayEndpointEntity("global", endpoint_id) as endpoint initialize {
+      name: name,
+      routing_strategy: routing_strategy,
+      fallback_config_json: fallback_config_json,
+      experiment_id: experiment_id,
+      usage_tracking: usage_tracking,
+      exclude_content: exclude_content,
+      packed_model_mappings: packed_model_mappings,
+      packed_tags: packed_tags,
+      packed_bindings: packed_bindings,
+      packed_guardrail_configs: packed_guardrail_configs,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+    }
+    overwrite endpoint.name = name
+    overwrite endpoint.routing_strategy = routing_strategy
+    overwrite endpoint.fallback_config_json = fallback_config_json
+    overwrite endpoint.experiment_id = experiment_id
+    overwrite endpoint.usage_tracking = usage_tracking
+    overwrite endpoint.exclude_content = exclude_content
+    overwrite endpoint.packed_model_mappings = packed_model_mappings
+    overwrite endpoint.packed_tags = packed_tags
+    overwrite endpoint.packed_bindings = packed_bindings
+    overwrite endpoint.packed_guardrail_configs = packed_guardrail_configs
+    overwrite endpoint.created_at_ms = created_at_ms
+    overwrite endpoint.last_updated_at_ms = last_updated_at_ms
+    overwrite endpoint.created_by = created_by
+    overwrite endpoint.last_updated_by = last_updated_by
+    return GatewayEndpointUpserted { endpoint: endpoint }
+  }
+
+  command DeleteGatewayEndpointEntity {
+    input request_id: string<128>
+    input endpoint_id: string<64>
+    idempotency_key request_id
+    delete GatewayEndpointEntity("global", endpoint_id) as endpoint else GatewayEndpointMissing {}
+    return GatewayEndpointDeleted { endpoint: endpoint }
+  }
+
+  command UpsertGatewayBudgetPolicyEntity {
+    input request_id: string<128>
+    input budget_policy_id: string<64>
+    input budget_unit: string<64>
+    input budget_amount_json: string<128>
+    input duration_unit: string<64>
+    input duration_value: i64
+    input target_scope: string<64>
+    input target_value: optional<string<256>>
+    input budget_action: string<64>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    idempotency_key request_id
+    init_or_mutate GatewayBudgetPolicyEntity("global", budget_policy_id) as policy initialize {
+      budget_unit: budget_unit,
+      budget_amount_json: budget_amount_json,
+      duration_unit: duration_unit,
+      duration_value: duration_value,
+      target_scope: target_scope,
+      target_value: target_value,
+      budget_action: budget_action,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+    }
+    overwrite policy.budget_unit = budget_unit
+    overwrite policy.budget_amount_json = budget_amount_json
+    overwrite policy.duration_unit = duration_unit
+    overwrite policy.duration_value = duration_value
+    overwrite policy.target_scope = target_scope
+    overwrite policy.target_value = target_value
+    overwrite policy.budget_action = budget_action
+    overwrite policy.created_at_ms = created_at_ms
+    overwrite policy.last_updated_at_ms = last_updated_at_ms
+    overwrite policy.created_by = created_by
+    overwrite policy.last_updated_by = last_updated_by
+    return GatewayBudgetPolicyUpserted { policy: policy }
+  }
+
+  command DeleteGatewayBudgetPolicyEntity {
+    input request_id: string<128>
+    input budget_policy_id: string<64>
+    idempotency_key request_id
+    delete GatewayBudgetPolicyEntity("global", budget_policy_id) as policy else GatewayBudgetPolicyMissing {}
+    return GatewayBudgetPolicyDeleted { policy: policy }
+  }
+
+  command UpsertGatewayGuardrailEntity {
+    input request_id: string<128>
+    input guardrail_id: string<64>
+    input name: string<256>
+    input scorer_id: string<64>
+    input scorer_version: i64
+    input stage: string<64>
+    input action: string<64>
+    input action_endpoint_id: optional<string<64>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    idempotency_key request_id
+    init_or_mutate GatewayGuardrailEntity("global", guardrail_id) as guardrail initialize {
+      name: name,
+      scorer_id: scorer_id,
+      scorer_version: scorer_version,
+      stage: stage,
+      action: action,
+      action_endpoint_id: action_endpoint_id,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+    }
+    overwrite guardrail.name = name
+    overwrite guardrail.scorer_id = scorer_id
+    overwrite guardrail.scorer_version = scorer_version
+    overwrite guardrail.stage = stage
+    overwrite guardrail.action = action
+    overwrite guardrail.action_endpoint_id = action_endpoint_id
+    overwrite guardrail.created_at_ms = created_at_ms
+    overwrite guardrail.last_updated_at_ms = last_updated_at_ms
+    overwrite guardrail.created_by = created_by
+    overwrite guardrail.last_updated_by = last_updated_by
+    return GatewayGuardrailUpserted { guardrail: guardrail }
+  }
+
+  command DeleteGatewayGuardrailEntity {
+    input request_id: string<128>
+    input guardrail_id: string<64>
+    idempotency_key request_id
+    delete GatewayGuardrailEntity("global", guardrail_id) as guardrail else GatewayGuardrailMissing {}
+    return GatewayGuardrailDeleted { guardrail: guardrail }
+  }
+
+  command UpsertScorerEntity {
+    input request_id: string<128>
+    input scorer_id: string<64>
+    input experiment_id: u64
+    input scorer_name: string<256>
+    input latest_version: i64
+    input packed_versions: bytes<65536>
+    input packed_online_config: bytes<8192>
+    idempotency_key request_id
+    init_or_mutate ScorerEntity("global", scorer_id) as scorer initialize {
+      experiment_id: experiment_id,
+      scorer_name: scorer_name,
+      latest_version: latest_version,
+      packed_versions: packed_versions,
+      packed_online_config: packed_online_config,
+    }
+    overwrite scorer.experiment_id = experiment_id
+    overwrite scorer.scorer_name = scorer_name
+    overwrite scorer.latest_version = latest_version
+    overwrite scorer.packed_versions = packed_versions
+    overwrite scorer.packed_online_config = packed_online_config
+    return ScorerUpserted { scorer: scorer }
+  }
+
+  command DeleteScorerEntity {
+    input request_id: string<128>
+    input scorer_id: string<64>
+    idempotency_key request_id
+    delete ScorerEntity("global", scorer_id) as scorer else ScorerMissing {}
+    return ScorerDeleted { scorer: scorer }
+  }
+
+  command UpsertServerJobEntity {
+    input request_id: string<128>
+    input job_id: string<64>
+    input creation_time_ms: i64
+    input job_name: string<256>
+    input params_json: string<16384>
+    input timeout_json: optional<string<128>>
+    input status_code: i64
+    input result_text: optional<string<32768>>
+    input retry_count: i64
+    input last_update_time_ms: i64
+    input status_details_json: optional<string<16384>>
+    input lease_expires_at_ms: optional<i64>
+    input creator: optional<string<256>>
+    input executor_backend: optional<string<128>>
+    idempotency_key request_id
+    init_or_mutate ServerJobEntity("global", job_id) as job initialize {
+      creation_time_ms: creation_time_ms,
+      job_name: job_name,
+      params_json: params_json,
+      timeout_json: timeout_json,
+      status_code: status_code,
+      result_text: result_text,
+      retry_count: retry_count,
+      last_update_time_ms: last_update_time_ms,
+      status_details_json: status_details_json,
+      lease_expires_at_ms: lease_expires_at_ms,
+      creator: creator,
+      executor_backend: executor_backend,
+    }
+    overwrite job.creation_time_ms = creation_time_ms
+    overwrite job.job_name = job_name
+    overwrite job.params_json = params_json
+    overwrite job.timeout_json = timeout_json
+    overwrite job.status_code = status_code
+    overwrite job.result_text = result_text
+    overwrite job.retry_count = retry_count
+    overwrite job.last_update_time_ms = last_update_time_ms
+    overwrite job.status_details_json = status_details_json
+    overwrite job.lease_expires_at_ms = lease_expires_at_ms
+    overwrite job.creator = creator
+    overwrite job.executor_backend = executor_backend
+    return ServerJobUpserted { job: job }
+  }
+
+  command TransitionServerJobEntity {
+    input request_id: string<128>
+    input job_id: string<64>
+    input expected_status_a: i64
+    input expected_status_b: i64
+    input new_status_code: i64
+    input last_update_time_ms: i64
+    input lease_expires_at_ms: optional<i64>
+    idempotency_key request_id
+    mutate ServerJobEntity("global", job_id) as job else ServerJobMissing {}
+    require status_matches:
+      job.status_code == expected_status_a || job.status_code == expected_status_b
+      else ServerJobWrongState { current_status_code: job.status_code }
+    set job.status_code = new_status_code checked_by status_matches
+    set job.last_update_time_ms = last_update_time_ms checked_by status_matches
+    set job.lease_expires_at_ms = lease_expires_at_ms checked_by status_matches
+    return ServerJobTransitioned { job: job }
+  }
+
+  command SetServerJobOutcomeEntity {
+    input request_id: string<128>
+    input job_id: string<64>
+    input expected_status_a: i64
+    input expected_status_b: i64
+    input new_status_code: i64
+    input result_text: optional<string<32768>>
+    input retry_delta: i64
+    input last_update_time_ms: i64
+    input lease_expires_at_ms: optional<i64>
+    idempotency_key request_id
+    mutate ServerJobEntity("global", job_id) as job else ServerJobMissing {}
+    require status_matches:
+      job.status_code == expected_status_a || job.status_code == expected_status_b
+      else ServerJobWrongState { current_status_code: job.status_code }
+    set job.status_code = new_status_code checked_by status_matches
+    set job.result_text = result_text checked_by status_matches
+    set job.retry_count = job.retry_count + retry_delta
+    set job.last_update_time_ms = last_update_time_ms checked_by status_matches
+    set job.lease_expires_at_ms = lease_expires_at_ms checked_by status_matches
+    return ServerJobTransitioned { job: job }
+  }
+
+  command DeleteServerJobEntity {
+    input request_id: string<128>
+    input job_id: string<64>
+    idempotency_key request_id
+    delete ServerJobEntity("global", job_id) as job else ServerJobMissing {}
+    return ServerJobDeleted { job: job }
+  }
+
+  command UpsertEvaluationDatasetEntity {
+    input request_id: string<128>
+    input dataset_id: string<64>
+    input name: string<256>
+    input digest: string<32>
+    input created_time_ms: i64
+    input last_update_time_ms: i64
+    input schema_json: optional<string<65536>>
+    input profile_json: optional<string<16384>>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input packed_tags: bytes<16384>
+    input packed_experiment_ids: bytes<16384>
+    input packed_records: bytes<1048576>
+    idempotency_key request_id
+    init_or_mutate EvaluationDatasetEntity("global", dataset_id) as dataset initialize {
+      name: name,
+      digest: digest,
+      created_time_ms: created_time_ms,
+      last_update_time_ms: last_update_time_ms,
+      schema_json: schema_json,
+      profile_json: profile_json,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      packed_tags: packed_tags,
+      packed_experiment_ids: packed_experiment_ids,
+      packed_records: packed_records,
+    }
+    overwrite dataset.name = name
+    overwrite dataset.digest = digest
+    overwrite dataset.created_time_ms = created_time_ms
+    overwrite dataset.last_update_time_ms = last_update_time_ms
+    overwrite dataset.schema_json = schema_json
+    overwrite dataset.profile_json = profile_json
+    overwrite dataset.created_by = created_by
+    overwrite dataset.last_updated_by = last_updated_by
+    overwrite dataset.packed_tags = packed_tags
+    overwrite dataset.packed_experiment_ids = packed_experiment_ids
+    overwrite dataset.packed_records = packed_records
+    return EvaluationDatasetUpserted { dataset: dataset }
+  }
+
+  command DeleteEvaluationDatasetEntity {
+    input request_id: string<128>
+    input dataset_id: string<64>
+    idempotency_key request_id
+    delete EvaluationDatasetEntity("global", dataset_id) as dataset else EvaluationDatasetMissing {}
+    return EvaluationDatasetDeleted { dataset: dataset }
+  }
+
+  command UpsertLabelSchemaEntity {
+    input request_id: string<128>
+    input schema_id: string<64>
+    input experiment_id: u64
+    input name: string<256>
+    input schema_type: string<32>
+    input instruction: optional<string<2000>>
+    input enable_comment: bool
+    input input_type: string<32>
+    input input_config_json: string<16384>
+    input created_by: optional<string<256>>
+    input created_time_ms: i64
+    input last_update_time_ms: i64
+    input is_default: bool
+    idempotency_key request_id
+    init_or_mutate LabelSchemaEntity("global", schema_id) as label_schema initialize {
+      experiment_id: experiment_id,
+      name: name,
+      schema_type: schema_type,
+      instruction: instruction,
+      enable_comment: enable_comment,
+      input_type: input_type,
+      input_config_json: input_config_json,
+      created_by: created_by,
+      created_time_ms: created_time_ms,
+      last_update_time_ms: last_update_time_ms,
+      is_default: is_default,
+    }
+    overwrite label_schema.experiment_id = experiment_id
+    overwrite label_schema.name = name
+    overwrite label_schema.schema_type = schema_type
+    overwrite label_schema.instruction = instruction
+    overwrite label_schema.enable_comment = enable_comment
+    overwrite label_schema.input_type = input_type
+    overwrite label_schema.input_config_json = input_config_json
+    overwrite label_schema.created_by = created_by
+    overwrite label_schema.created_time_ms = created_time_ms
+    overwrite label_schema.last_update_time_ms = last_update_time_ms
+    overwrite label_schema.is_default = is_default
+    return LabelSchemaUpserted { label_schema: label_schema }
+  }
+
+  command DeleteLabelSchemaEntity {
+    input request_id: string<128>
+    input schema_id: string<64>
+    idempotency_key request_id
+    delete LabelSchemaEntity("global", schema_id) as label_schema else LabelSchemaMissing {}
+    return LabelSchemaDeleted { label_schema: label_schema }
+  }
+
+  command UpsertReviewQueueEntity {
+    input request_id: string<128>
+    input queue_id: string<64>
+    input experiment_id: u64
+    input name: string<256>
+    input name_key: string<256>
+    input queue_type: string<32>
+    input created_by: optional<string<256>>
+    input creation_time_ms: i64
+    input last_update_time_ms: i64
+    input packed_users: bytes<16384>
+    input packed_schema_ids: bytes<16384>
+    input packed_items: bytes<131072>
+    idempotency_key request_id
+    init_or_mutate ReviewQueueEntity("global", queue_id) as review_queue initialize {
+      experiment_id: experiment_id,
+      name: name,
+      name_key: name_key,
+      queue_type: queue_type,
+      created_by: created_by,
+      creation_time_ms: creation_time_ms,
+      last_update_time_ms: last_update_time_ms,
+      packed_users: packed_users,
+      packed_schema_ids: packed_schema_ids,
+      packed_items: packed_items,
+    }
+    overwrite review_queue.experiment_id = experiment_id
+    overwrite review_queue.name = name
+    overwrite review_queue.name_key = name_key
+    overwrite review_queue.queue_type = queue_type
+    overwrite review_queue.created_by = created_by
+    overwrite review_queue.creation_time_ms = creation_time_ms
+    overwrite review_queue.last_update_time_ms = last_update_time_ms
+    overwrite review_queue.packed_users = packed_users
+    overwrite review_queue.packed_schema_ids = packed_schema_ids
+    overwrite review_queue.packed_items = packed_items
+    return ReviewQueueUpserted { review_queue: review_queue }
+  }
+
+  command DeleteReviewQueueEntity {
+    input request_id: string<128>
+    input queue_id: string<64>
+    idempotency_key request_id
+    delete ReviewQueueEntity("global", queue_id) as review_queue else ReviewQueueMissing {}
+    return ReviewQueueDeleted { review_queue: review_queue }
+  }
+
+  command CreateIssueEntity {
+    input request_id: string<128>
+    input issue_id: string<64>
+    input experiment_id: u64
+    input name: string<256>
+    input description: string<10000>
+    input status: string<32>
+    input severity: optional<string<32>>
+    input root_causes_json: optional<string<16384>>
+    input source_run_id: optional<string<64>>
+    input categories_json: optional<string<16384>>
+    input created_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input created_by: optional<string<256>>
+    input last_seen_timestamp_ms: optional<i64>
+    input last_updated_by: optional<string<256>>
+    input metadata_json: optional<string<65536>>
+    idempotency_key request_id
+    create IssueEntity("global", issue_id) as issue else IssueExists {}
+    set issue.experiment_id = experiment_id
+    set issue.name = name
+    set issue.description = description
+    set issue.status = status
+    set issue.severity = severity
+    set issue.root_causes_json = root_causes_json
+    set issue.source_run_id = source_run_id
+    set issue.categories_json = categories_json
+    set issue.created_timestamp_ms = created_timestamp_ms
+    set issue.last_updated_timestamp_ms = last_updated_timestamp_ms
+    set issue.created_by = created_by
+    set issue.last_seen_timestamp_ms = last_seen_timestamp_ms
+    set issue.last_updated_by = last_updated_by
+    set issue.metadata_json = metadata_json
+    return IssueCreated { issue: issue }
+  }
+
+  command UpsertIssueEntity {
+    input request_id: string<128>
+    input issue_id: string<64>
+    input experiment_id: u64
+    input name: string<256>
+    input description: string<10000>
+    input status: string<32>
+    input severity: optional<string<32>>
+    input root_causes_json: optional<string<16384>>
+    input source_run_id: optional<string<64>>
+    input categories_json: optional<string<16384>>
+    input created_timestamp_ms: i64
+    input last_updated_timestamp_ms: i64
+    input created_by: optional<string<256>>
+    input last_seen_timestamp_ms: optional<i64>
+    input last_updated_by: optional<string<256>>
+    input metadata_json: optional<string<65536>>
+    idempotency_key request_id
+    init_or_mutate IssueEntity("global", issue_id) as issue initialize {
+      experiment_id: experiment_id,
+      name: name,
+      description: description,
+      status: status,
+      severity: severity,
+      root_causes_json: root_causes_json,
+      source_run_id: source_run_id,
+      categories_json: categories_json,
+      created_timestamp_ms: created_timestamp_ms,
+      last_updated_timestamp_ms: last_updated_timestamp_ms,
+      created_by: created_by,
+      last_seen_timestamp_ms: last_seen_timestamp_ms,
+      last_updated_by: last_updated_by,
+      metadata_json: metadata_json,
+    }
+    overwrite issue.experiment_id = experiment_id
+    overwrite issue.name = name
+    overwrite issue.description = description
+    overwrite issue.status = status
+    overwrite issue.severity = severity
+    overwrite issue.root_causes_json = root_causes_json
+    overwrite issue.source_run_id = source_run_id
+    overwrite issue.categories_json = categories_json
+    overwrite issue.created_timestamp_ms = created_timestamp_ms
+    overwrite issue.last_updated_timestamp_ms = last_updated_timestamp_ms
+    overwrite issue.created_by = created_by
+    overwrite issue.last_seen_timestamp_ms = last_seen_timestamp_ms
+    overwrite issue.last_updated_by = last_updated_by
+    overwrite issue.metadata_json = metadata_json
+    return IssueUpserted { issue: issue }
+  }
+
+  command DeleteIssueEntity {
+    input request_id: string<128>
+    input issue_id: string<64>
+    idempotency_key request_id
+    delete IssueEntity("global", issue_id) as issue else IssueMissing {}
+    return IssueDeleted { issue: issue }
+  }
+
+  command CreateSkillEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    input description: optional<string<5000>>
+    input packed_icons: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_aliases: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    create SkillEntity("global", organization, name) as skill else SkillExists {}
+    set skill.description = description
+    set skill.packed_icons = packed_icons
+    set skill.packed_tags = packed_tags
+    set skill.packed_aliases = packed_aliases
+    set skill.created_by = created_by
+    set skill.last_updated_by = last_updated_by
+    set skill.created_at_ms = created_at_ms
+    set skill.last_updated_at_ms = last_updated_at_ms
+    return SkillCreated { skill: skill }
+  }
+
+  command UpsertSkillEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    input description: optional<string<5000>>
+    input packed_icons: bytes<16384>
+    input packed_tags: bytes<16384>
+    input packed_aliases: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    init_or_mutate SkillEntity("global", organization, name) as skill initialize {
+      description: description,
+      packed_icons: packed_icons,
+      packed_tags: packed_tags,
+      packed_aliases: packed_aliases,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+    }
+    overwrite skill.description = description
+    overwrite skill.packed_icons = packed_icons
+    overwrite skill.packed_tags = packed_tags
+    overwrite skill.packed_aliases = packed_aliases
+    overwrite skill.created_by = created_by
+    overwrite skill.last_updated_by = last_updated_by
+    overwrite skill.created_at_ms = created_at_ms
+    overwrite skill.last_updated_at_ms = last_updated_at_ms
+    return SkillUpserted { skill: skill }
+  }
+
+  command DeleteSkillEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    idempotency_key request_id
+    delete SkillEntity("global", organization, name) as skill else SkillMissing {}
+    return SkillDeleted { skill: skill }
+  }
+
+  command CreateSkillVersionEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    input skill_version: i64
+    input source_type: optional<string<32>>
+    input source_uri: optional<string<2048>>
+    input git_ref: optional<string<2048>>
+    input subpath: optional<string<2048>>
+    input digest: optional<string<64>>
+    input status: string<32>
+    input packed_tags: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    create SkillVersionEntity("global", organization, name, skill_version) as sv else SkillVersionExists {}
+    set sv.source_type = source_type
+    set sv.source_uri = source_uri
+    set sv.git_ref = git_ref
+    set sv.subpath = subpath
+    set sv.digest = digest
+    set sv.status = status
+    set sv.packed_tags = packed_tags
+    set sv.created_by = created_by
+    set sv.last_updated_by = last_updated_by
+    set sv.created_at_ms = created_at_ms
+    set sv.last_updated_at_ms = last_updated_at_ms
+    return SkillVersionCreated { skill_version: sv }
+  }
+
+  command UpsertSkillVersionEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    input skill_version: i64
+    input source_type: optional<string<32>>
+    input source_uri: optional<string<2048>>
+    input git_ref: optional<string<2048>>
+    input subpath: optional<string<2048>>
+    input digest: optional<string<64>>
+    input status: string<32>
+    input packed_tags: bytes<16384>
+    input created_by: optional<string<256>>
+    input last_updated_by: optional<string<256>>
+    input created_at_ms: i64
+    input last_updated_at_ms: i64
+    idempotency_key request_id
+    init_or_mutate SkillVersionEntity("global", organization, name, skill_version) as sv initialize {
+      source_type: source_type,
+      source_uri: source_uri,
+      git_ref: git_ref,
+      subpath: subpath,
+      digest: digest,
+      status: status,
+      packed_tags: packed_tags,
+      created_by: created_by,
+      last_updated_by: last_updated_by,
+      created_at_ms: created_at_ms,
+      last_updated_at_ms: last_updated_at_ms,
+    }
+    overwrite sv.source_type = source_type
+    overwrite sv.source_uri = source_uri
+    overwrite sv.git_ref = git_ref
+    overwrite sv.subpath = subpath
+    overwrite sv.digest = digest
+    overwrite sv.status = status
+    overwrite sv.packed_tags = packed_tags
+    overwrite sv.created_by = created_by
+    overwrite sv.last_updated_by = last_updated_by
+    overwrite sv.created_at_ms = created_at_ms
+    overwrite sv.last_updated_at_ms = last_updated_at_ms
+    return SkillVersionUpserted { skill_version: sv }
+  }
+
+  command DeleteSkillVersionEntity {
+    input request_id: string<128>
+    input organization: string<64>
+    input name: string<128>
+    input skill_version: i64
+    idempotency_key request_id
+    delete SkillVersionEntity("global", organization, name, skill_version) as sv else SkillVersionMissing {}
+    return SkillVersionDeleted { skill_version: sv }
+  }
+}

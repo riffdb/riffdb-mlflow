@@ -15,6 +15,7 @@ _TARGET_MODULES = frozenset(
         "mlflow.store.tracking.gateway.config_resolver",
         "mlflow.server.jobs.utils",
         "mlflow.server.handlers",
+        "mlflow.server.issue_merge_api",
     }
 )
 
@@ -115,6 +116,61 @@ def _patch_server_handlers(module: ModuleType) -> None:
             return orig_get_job_store(backend_store_uri)
 
         module._get_job_store = _patched_get_job_store  # type: ignore[attr-defined]
+
+    orig_build_server_info = getattr(module, "build_server_info_payload", None)
+    if callable(orig_build_server_info):
+
+        def _patched_build_server_info_payload(*, tracking_mcp_enabled: bool = False) -> Any:
+            payload = orig_build_server_info(tracking_mcp_enabled=tracking_mcp_enabled)
+            if isinstance(payload, dict) and payload.get("store_type") is None:
+                from mlflow.server.constants import ARTIFACTS_ONLY_ENV_VAR
+
+                if not os.environ.get(ARTIFACTS_ONLY_ENV_VAR):
+                    get_store = getattr(module, "_get_tracking_store", None)
+                    if callable(get_store):
+                        store = get_store()
+                        if type(store).__name__ == "RiffDBTrackingStore":
+                            payload["store_type"] = "SqlStore"
+            return payload
+
+        module.build_server_info_payload = _patched_build_server_info_payload  # type: ignore[attr-defined]
+
+    module._riffdb_patched = True  # type: ignore[attr-defined]
+
+
+def _patch_issue_merge_api(module: ModuleType) -> None:
+    if getattr(module, "_riffdb_patched", False):
+        return
+    orig_resolve = getattr(module, "_resolve_target_issues", None)
+    if callable(orig_resolve):
+
+        def _patched_resolve_target_issues(target: Any, number: int) -> None:
+            get_store = getattr(module, "_get_tracking_store", None)
+            store = get_store() if callable(get_store) else None
+            if store is not None and (
+                type(store).__name__ == "RiffDBTrackingStore"
+                or hasattr(store, "resolve_issues_for_merged_pull_request")
+            ):
+                from mlflow.environment_variables import (
+                    MLFLOW_ENABLE_WORKSPACES,
+                    MLFLOW_ISSUE_MERGE_WEBHOOK_WORKSPACE,
+                )
+                from mlflow.server.workspace_helpers import resolve_workspace_from_header
+                from mlflow.utils.workspace_context import ServerWorkspaceContext
+
+                workspace = None
+                if MLFLOW_ENABLE_WORKSPACES.get():  # type: ignore[no-untyped-call]
+                    workspace = resolve_workspace_from_header(
+                        MLFLOW_ISSUE_MERGE_WEBHOOK_WORKSPACE.get()  # type: ignore[no-untyped-call]
+                    )
+                with ServerWorkspaceContext(workspace.name if workspace else None):
+                    store.resolve_issues_for_merged_pull_request(
+                        target.experiment_id, f"{target.url_prefix}{number}"
+                    )
+                return
+            orig_resolve(target, number)
+
+        module._resolve_target_issues = _patched_resolve_target_issues  # type: ignore[attr-defined]
     module._riffdb_patched = True  # type: ignore[attr-defined]
 
 
@@ -127,6 +183,8 @@ def _apply_patch(fullname: str, module: ModuleType) -> None:
         _patch_jobs_utils(module)
     elif fullname == "mlflow.server.handlers":
         _patch_server_handlers(module)
+    elif fullname == "mlflow.server.issue_merge_api":
+        _patch_issue_merge_api(module)
 
 
 class _RiffDBPostImportLoader(importlib.abc.Loader):

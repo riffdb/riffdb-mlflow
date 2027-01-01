@@ -1,0 +1,21 @@
+query GetSkillVersion(
+    $scope: SkillVersionEntity.scope,
+    $organization: SkillVersionEntity.organization,
+    $name: SkillVersionEntity.name,
+    $skill_version: SkillVersionEntity.skill_version,
+) {
+    one sv from SkillVersionEntity
+        where scope == $scope
+          && organization == $organization
+          && name == $name
+          && skill_version == $skill_version
+        else Missing
+
+    return Found {
+        skill_version: sv {
+            organization name skill_version source_type source_uri git_ref subpath digest
+            status packed_tags created_by last_updated_by created_at_ms last_updated_at_ms
+        }
+    }
+    outcomes Found | Missing
+}
