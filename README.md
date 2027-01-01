@@ -112,6 +112,53 @@ specifying an artifact root, the store defaults the artifact root to
 `_MLFLOW_SERVER_ARTIFACT_ROOT` if set, or `./mlruns` in the current working
 directory (matching MLflow's SQLite/FileStore fallback).
 
+## AI Gateway with Local Ollama (Private-Address & HTTP Restrictions)
+
+MLflow 3.19 enforces outbound URL restrictions on AI Gateway secret `api_base`
+values both when a secret is saved and again when the gateway connects upstream
+(including the raw proxy route):
+
+| MLflow Environment Variable | Default | Behavior |
+|---|---|---|
+| `MLFLOW_GATEWAY_API_BASE_ALLOWED_SCHEMES` | `https` | Rejects plaintext `http://` `api_base` URLs unless `http` is explicitly listed. |
+| `MLFLOW_GATEWAY_API_BASE_ALLOW_PRIVATE_IPS` | `false` | Rejects loopback (`localhost`, `127.0.0.1`, `::1`), RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and link-local addresses (including cloud metadata `169.254.169.254`) with `GatewaySSRFProtectionError`. |
+
+Because a local Ollama server listens on plaintext HTTP at a loopback or
+container-private address (such as `http://localhost:11434/v1` or
+`http://ollama:11434/v1`), MLflow refuses those endpoints until both flags are
+opted in on the `mlflow server` process:
+
+```bash
+# Local development ONLY — allow plaintext HTTP and loopback/private upstreams for local Ollama
+export MLFLOW_GATEWAY_API_BASE_ALLOWED_SCHEMES="http,https"
+export MLFLOW_GATEWAY_API_BASE_ALLOW_PRIVATE_IPS="true"
+
+mlflow server \
+  --backend-store-uri riffdb://mlflow \
+  --default-artifact-root ./mlruns
+```
+
+You can then register a gateway secret pointing at Ollama's OpenAI-compatible
+endpoint (for example `auth_config={"api_base": "http://localhost:11434/v1"}`).
+
+### Security Implications
+
+- **SSRF exposure (`MLFLOW_GATEWAY_API_BASE_ALLOW_PRIVATE_IPS=true`)**: This
+  setting disables MLflow's private-IP SSRF protection for **every** AI Gateway
+  secret managed by that server. Any principal permitted to create or edit
+  gateway secrets could point `api_base` at internal control planes, databases,
+  or cloud instance metadata services (`169.254.169.254`). In shared or
+  production environments that call private in-cluster model servers (such as
+  vLLM or Ollama), enforce strict network egress controls (Kubernetes
+  `NetworkPolicy`, firewall egress allowlists, or an outbound proxy that blocks
+  link-local/metadata ranges) and restrict gateway-secret management to trusted
+  operators.
+- **Plaintext transport (`http` in `MLFLOW_GATEWAY_API_BASE_ALLOWED_SCHEMES`)**:
+  Permitting `http` sends prompts, completions, and upstream API keys unencrypted
+  if pointed off-host. Keep `http` restricted to local development on loopback
+  and terminate TLS in front of private model servers in production so
+  `MLFLOW_GATEWAY_API_BASE_ALLOWED_SCHEMES` can stay at its default (`https`).
+
 ## Artifact Storage & Backup Coordination
 
 By design, `riffdb-mlflow` stores tracking, tracing, and registry **metadata**
