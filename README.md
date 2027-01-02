@@ -1,7 +1,7 @@
 # riffdb-mlflow
 
-`riffdb-mlflow` (`0.3.1`) is a compiled RiffDB tracking-store, model-registry,
-and server job-store plugin for **MLflow 3.19.x** (`mlflow~=3.19.0`) targeting **RiffDB 0.3.1**.
+`riffdb-mlflow` (`0.3.3`) is a compiled RiffDB tracking-store, model-registry,
+and server job-store plugin for **MLflow 3.19.x** (`mlflow~=3.19.0`) targeting **RiffDB 0.3.3**.
 It is an out-of-tree integration: no MLflow-specific code, vocabulary, routes,
 or schemas belong in the RiffDB repository.
 

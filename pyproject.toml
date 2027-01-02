@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "riffdb-mlflow"
-version = "0.3.1"
+version = "0.3.3"
 description = "Compiled RiffDB tracking, model-registry, AI gateway, and job store adapter for MLflow"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ license = { text = "MIT OR Apache-2.0" }
 authors = [{ name = "RiffDB contributors" }]
 dependencies = [
   "mlflow~=3.19.0",
-  "riffdb~=0.3.1",
+  "riffdb~=0.3.3",
 ]
 
 [project.optional-dependencies]

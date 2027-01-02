@@ -2,7 +2,7 @@
 
 ## Compatibility target
 
-`riffdb-mlflow` (`0.3.1`) pins **MLflow `3.19.0`** and **RiffDB `0.3.1`** and
+`riffdb-mlflow` (`0.3.3`) pins **MLflow `3.19.0`** and **RiffDB `0.3.3`** and
 registers the `riffdb` URI scheme in both official MLflow entry-point groups:
 
 - `mlflow.tracking_store` → `riffdb_mlflow.store:RiffDBTrackingStore`

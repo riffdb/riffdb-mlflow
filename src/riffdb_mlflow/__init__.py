@@ -21,7 +21,7 @@ from riffdb_mlflow.deployment import (
 
 install_mlflow_hooks()
 
-__version__ = "0.3.1"
+__version__ = "0.3.3"
 __all__ = [
     "__version__",
     "copy_deployment_tree",
